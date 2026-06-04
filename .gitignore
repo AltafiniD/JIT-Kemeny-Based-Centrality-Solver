@@ -1,0 +1,16 @@
+# Python Cache
+__pycache__/
+
+# Large datasets & workspace files
+*.log
+*.spec
+*.csv
+*.gpkg
+*.parquet
+*.qmd
+.DS_Store
+
+# Directories
+Base Code/
+uploads/
+"@

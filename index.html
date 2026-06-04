@@ -1,0 +1,1486 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>JIT — Kemeny Centrality Solver</title>
+
+    <!-- Premium Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link
+        href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500;700&family=Outfit:wght@300;400;600;800&display=swap"
+        rel="stylesheet">
+
+    <!-- Styled CSS -->
+    <style>
+        :root {
+            --bg: #020617;
+            /* Rich dark blue */
+            --card-bg: rgba(255, 255, 255, 0.02);
+            --card-border: rgba(255, 255, 255, 0.06);
+            --accent: #0ea5e9;
+            /* Sky blue */
+            --accent-hover: #0284c7;
+            --text: #f3f4f6;
+            --muted: #9ca3af;
+            --glass-blur: blur(20px);
+            --error: #ef4444;
+            --warn: #f59e0b;
+            --done: #10b981;
+        }
+
+        body {
+            background-color: var(--bg);
+            color: var(--text);
+            font-family: 'Outfit', sans-serif;
+            margin: 0;
+            padding: 0 0 48px 0;
+            box-sizing: border-box;
+            overflow-x: hidden;
+            display: flex;
+            flex-direction: column;
+            min-height: 100vh;
+            background-image:
+                radial-gradient(at 0% 0%, rgba(14, 165, 233, 0.12) 0px, transparent 50%),
+                radial-gradient(at 100% 100%, rgba(16, 185, 129, 0.05) 0px, transparent 50%),
+                linear-gradient(135deg, #020617 0%, #000000 100%);
+        }
+
+        header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 0 40px;
+            height: 60px;
+            box-sizing: border-box;
+            border-bottom: 1px solid var(--card-border);
+            background: rgba(11, 13, 25, 0.5);
+            backdrop-filter: var(--glass-blur);
+        }
+
+        .logo {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            font-weight: 800;
+            font-size: 1.25rem;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+        }
+
+        .logo span {
+            color: var(--accent);
+        }
+
+        .logo-subtitle {
+            font-size: 0.65rem;
+            text-transform: uppercase;
+            letter-spacing: 0.2em;
+            color: var(--muted);
+            margin-left: 2px;
+            margin-top: -2px;
+        }
+
+        .julia-logo-link {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            text-decoration: none;
+            color: var(--text);
+            opacity: 0.8;
+            transition: opacity 0.2s ease;
+        }
+
+        .julia-logo-link:hover {
+            opacity: 1;
+        }
+
+        .julia-logo-link img,
+        .julia-logo-link svg {
+            display: block;
+            width: 68px;
+            height: auto;
+        }
+
+        .container {
+            max-width: 800px;
+            width: 100%;
+            margin: auto;
+            padding: 12px 20px;
+            box-sizing: border-box;
+        }
+
+        .glass-panel {
+            background: var(--card-bg);
+            backdrop-filter: var(--glass-blur);
+            -webkit-backdrop-filter: var(--glass-blur);
+            border: 1px solid var(--card-border);
+            border-radius: 16px;
+            padding: 10px;
+            box-shadow: 0 10px 40px rgba(0, 0, 0, 0.3);
+        }
+
+        h2 {
+            font-weight: 600;
+            font-size: 1.3rem;
+            margin-top: 0;
+            margin-bottom: 12px;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            border-bottom: 1px solid var(--card-border);
+            padding-bottom: 8px;
+        }
+
+        .form-group {
+            margin-bottom: 12px;
+        }
+
+        label {
+            display: block;
+            font-size: 0.8rem;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.1em;
+            color: var(--muted);
+            margin-bottom: 4px;
+        }
+
+        input[type="text"] {
+            width: 100%;
+            padding: 12px 16px;
+            background: rgba(255, 255, 255, 0.03);
+            border: 1px solid var(--card-border);
+            border-radius: 8px;
+            color: var(--text);
+            font-family: inherit;
+            font-size: 0.95rem;
+            box-sizing: border-box;
+            transition: all 0.3s;
+        }
+
+        input[type="text"]:focus {
+            outline: none;
+            border-color: var(--accent);
+            background: rgba(255, 255, 255, 0.05);
+            box-shadow: 0 0 12px rgba(14, 165, 233, 0.25);
+        }
+
+        .row {
+            display: flex;
+            gap: 20px;
+        }
+
+        .col {
+            flex: 1;
+        }
+
+        .toggle-group {
+            background: rgba(255, 255, 255, 0.01);
+            border: 1px solid var(--card-border);
+            border-radius: 8px;
+            padding: 16px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 20px;
+        }
+
+        .toggle-label {
+            display: flex;
+            flex-direction: column;
+        }
+
+        .toggle-title {
+            font-size: 0.9rem;
+            font-weight: 600;
+        }
+
+        .toggle-desc {
+            font-size: 0.72rem;
+            color: var(--muted);
+            margin-top: 4px;
+        }
+
+        /* Radio Toggle Switch */
+        .radio-toggles {
+            display: flex;
+            background: rgba(0, 0, 0, 0.2);
+            border-radius: 8px;
+            padding: 4px;
+            border: 1px solid var(--card-border);
+        }
+
+        .radio-toggles input[type="radio"] {
+            display: none;
+        }
+
+        .radio-toggles label {
+            padding: 6px 12px;
+            font-size: 0.75rem;
+            font-weight: 600;
+            cursor: pointer;
+            border-radius: 6px;
+            transition: all 0.3s;
+            margin: 0;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            text-align: center;
+        }
+
+        .radio-toggles input[type="radio"]:checked+label {
+            background: var(--accent);
+            color: white;
+            box-shadow: 0 2px 8px rgba(99, 102, 241, 0.4);
+        }
+
+        /* Standard Checkbox Switch */
+        .switch {
+            position: relative;
+            display: inline-block;
+            width: 44px;
+            height: 24px;
+        }
+
+        .switch input {
+            opacity: 0;
+            width: 0;
+            height: 0;
+        }
+
+        .slider {
+            position: absolute;
+            cursor: pointer;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background-color: rgba(255, 255, 255, 0.05);
+            border: 1px solid var(--card-border);
+            transition: .4s;
+            border-radius: 24px;
+        }
+
+        .slider:before {
+            position: absolute;
+            content: "";
+            height: 16px;
+            width: 16px;
+            left: 3px;
+            bottom: 3px;
+            background-color: var(--muted);
+            transition: .4s;
+            border-radius: 50%;
+        }
+
+        input:checked+.slider {
+            background-color: var(--accent);
+            border-color: var(--accent);
+        }
+
+        input:checked+.slider:before {
+            transform: translateX(20px);
+            background-color: white;
+        }
+
+        .btn-submit {
+            width: 100%;
+            background: var(--accent);
+            color: white;
+            border: none;
+            padding: 10px 16px;
+            border-radius: 8px;
+            font-family: inherit;
+            font-size: 0.92rem;
+            font-weight: 600;
+            letter-spacing: 0.05em;
+            cursor: pointer;
+            transition: all 0.3s;
+            box-shadow: 0 4px 15px rgba(14, 165, 233, 0.35);
+        }
+
+        .btn-submit:hover:not(:disabled) {
+            background: var(--accent-hover);
+            transform: translateY(-1px);
+            box-shadow: 0 6px 20px rgba(14, 165, 233, 0.5);
+        }
+
+        .btn-submit:disabled {
+            background: rgba(255, 255, 255, 0.05);
+            color: var(--muted);
+            cursor: not-allowed;
+            box-shadow: none;
+            border: 1px solid var(--card-border);
+        }
+
+        /* -------------------------------------------------------------------
+           Progress Drawer Styles
+        ------------------------------------------------------------------- */
+        .progress-drawer {
+            position: fixed;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            border-top: 1px solid var(--card-border);
+            display: flex;
+            flex-direction: column;
+            box-shadow: 0 -8px 30px rgba(0, 0, 0, 0.6);
+            z-index: 60;
+            background: rgba(10, 10, 15, 0.65);
+            backdrop-filter: var(--glass-blur);
+            -webkit-backdrop-filter: var(--glass-blur);
+            transition: all 0.4s ease;
+        }
+
+        .drawer-terminal {
+            height: 0;
+            overflow: hidden;
+            transition: height 0.4s cubic-bezier(0.2, 0.8, 0.2, 1);
+            border-bottom: none;
+            display: flex;
+            flex-direction: column;
+            position: relative;
+        }
+
+        .drawer-terminal.open {
+            height: 320px;
+            border-bottom: 1px solid var(--card-border);
+        }
+
+        .terminal-log-container {
+            flex: 1;
+            overflow-y: auto;
+            padding: 16px 24px;
+            font-family: 'Fira Code', monospace;
+            font-size: 0.72rem;
+            line-height: 1.6;
+            background: rgba(0, 0, 0, 0.25);
+            color: var(--text);
+            scroll-behavior: smooth;
+        }
+
+        .log-line {
+            display: flex;
+            gap: 12px;
+            margin-bottom: 3px;
+        }
+
+        .log-ts {
+            color: var(--muted);
+            width: 64px;
+            flex-shrink: 0;
+            opacity: 0.6;
+            font-size: 0.65rem;
+        }
+
+        .log-level {
+            width: 44px;
+            flex-shrink: 0;
+            font-weight: 700;
+            text-align: right;
+            font-size: 0.68rem;
+        }
+
+        .log-level.INFO {
+            color: var(--text);
+        }
+
+        .log-level.WARN {
+            color: var(--warn);
+        }
+
+        .log-level.ERROR {
+            color: var(--error);
+        }
+
+        .log-text {
+            flex: 1;
+            word-break: break-all;
+        }
+
+        .log-text.tick {
+            color: var(--muted);
+            opacity: 0.55;
+            font-size: 0.68rem;
+            padding-left: 56px;
+        }
+
+        .log-phase-header {
+            margin: 14px 0 6px 0;
+            color: var(--accent);
+            font-weight: 800;
+            text-transform: uppercase;
+            font-size: 0.6rem;
+            letter-spacing: 0.15em;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .log-phase-header::before {
+            content: '';
+            height: 1px;
+            width: 16px;
+            background: var(--accent);
+            opacity: 0.5;
+            display: inline-block;
+        }
+
+        .log-phase-header::after {
+            content: '';
+            height: 1px;
+            flex: 1;
+            background: var(--accent);
+            opacity: 0.15;
+            display: inline-block;
+        }
+
+        /* 3D Rotating Icosahedron Animation */
+        .ico-container {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+        }
+
+        .ico-svg {
+            animation: rotate-ico 10s infinite linear;
+            transform-origin: center;
+        }
+
+        .ico-svg.running {
+            animation-duration: 2s;
+        }
+
+        @keyframes rotate-ico {
+            0% {
+                transform: rotate(0deg);
+            }
+
+            100% {
+                transform: rotate(360deg);
+            }
+        }
+
+        /* Progress Row visible bar */
+        .progress-row {
+            display: flex;
+            align-items: center;
+            gap: 16px;
+            padding: 10px 24px;
+            height: 48px;
+            box-sizing: border-box;
+            cursor: pointer;
+            user-select: none;
+            transition: background 0.3s;
+        }
+
+        .progress-row:hover {
+            background: rgba(255, 255, 255, 0.02);
+        }
+
+        .chevron {
+            color: var(--muted);
+            opacity: 0.6;
+            display: flex;
+            align-items: center;
+            transition: transform 0.3s;
+        }
+
+        .chevron.open {
+            transform: rotate(180deg);
+        }
+
+        .progress-meta {
+            display: flex;
+            flex-direction: column;
+            min-width: 160px;
+        }
+
+        .progress-lbl {
+            font-size: 0.6rem;
+            color: var(--muted);
+            text-transform: uppercase;
+            letter-spacing: 0.08em;
+            font-weight: 600;
+        }
+
+        .progress-sublbl-wrapper {
+            display: flex;
+            align-items: baseline;
+            gap: 8px;
+            margin-top: -2px;
+        }
+
+        .progress-val {
+            font-size: 0.82rem;
+            font-weight: 800;
+        }
+
+        .progress-sublbl {
+            font-size: 0.62rem;
+            color: var(--muted);
+            opacity: 0.7;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            max-width: 110px;
+        }
+
+        .progress-bar-track {
+            flex: 1;
+            height: 8px;
+            background: rgba(255, 255, 255, 0.04);
+            border-radius: 4px;
+            overflow: hidden;
+            position: relative;
+        }
+
+        .progress-bar-fill {
+            height: 100%;
+            width: 0%;
+            background: var(--accent);
+            border-radius: 4px;
+            transition: width 0.4s cubic-bezier(0.4, 0, 0.2, 1), background 0.3s;
+            box-shadow: none;
+            position: relative;
+        }
+
+        .progress-bar-fill.running {
+            box-shadow: 0 0 12px rgba(99, 102, 241, 0.5);
+            background: var(--accent);
+        }
+
+        .progress-bar-fill.done {
+            background: var(--done);
+            box-shadow: 0 0 12px rgba(16, 185, 129, 0.5);
+        }
+
+        .progress-bar-fill.error {
+            background: var(--error);
+            box-shadow: 0 0 12px rgba(239, 68, 68, 0.5);
+        }
+
+        .shimmer-sweep {
+            position: absolute;
+            top: 0;
+            bottom: 0;
+            width: 150px;
+            background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.15), transparent);
+            animation: shimmer 5s infinite linear;
+        }
+
+        @keyframes shimmer {
+            0% {
+                left: -150px;
+            }
+
+            100% {
+                left: 100%;
+            }
+        }
+
+        .controls-btn {
+            background: rgba(255, 255, 255, 0.04);
+            border: 1px solid var(--card-border);
+            color: var(--text);
+            border-radius: 6px;
+            padding: 5px 12px;
+            font-size: 0.65rem;
+            font-weight: 700;
+            cursor: pointer;
+            transition: all 0.3s;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+        }
+
+        .controls-btn:hover {
+            background: rgba(255, 255, 255, 0.08);
+            border-color: rgba(255, 255, 255, 0.2);
+        }
+
+        .controls-btn.done {
+            color: var(--done);
+            border-color: rgba(16, 185, 129, 0.3);
+            background: rgba(16, 185, 129, 0.05);
+        }
+
+        .controls-btn.done:hover {
+            background: rgba(16, 185, 129, 0.12);
+        }
+
+
+        /* Dropzone Styles */
+        .dropzone {
+            border: 2px dashed var(--card-border);
+            border-radius: 12px;
+            background: rgba(255, 255, 255, 0.01);
+            padding: 10px 20px;
+            text-align: center;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 65px;
+        }
+
+        .dropzone:hover,
+        .dropzone.dragover {
+            border-color: var(--accent);
+            background: rgba(14, 165, 233, 0.03);
+            box-shadow: 0 0 15px rgba(14, 165, 233, 0.1);
+        }
+
+        .upload-icon {
+            width: 24px;
+            height: 24px;
+            color: var(--muted);
+            margin-bottom: 6px;
+            transition: color 0.3s;
+        }
+
+        .dropzone:hover .upload-icon,
+        .dropzone.dragover .upload-icon {
+            color: var(--accent);
+        }
+
+        .dropzone-text {
+            font-size: 0.88rem;
+            color: var(--text);
+            font-weight: 500;
+        }
+
+        .dropzone-text .browse-link {
+            color: var(--accent);
+            text-decoration: underline;
+            font-weight: 600;
+        }
+
+        .dropzone-subtext {
+            font-size: 0.7rem;
+            color: var(--muted);
+            margin-top: 4px;
+        }
+
+        /* File Status Card */
+        .file-status-card {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            background: rgba(14, 165, 233, 0.06);
+            border: 1px solid rgba(14, 165, 233, 0.2);
+            border-radius: 8px;
+            padding: 12px 16px;
+            margin-top: 10px;
+            animation: fadeIn 0.3s ease;
+        }
+
+        .file-info {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .file-icon {
+            width: 24px;
+            height: 24px;
+            color: var(--accent);
+        }
+
+        .file-details {
+            display: flex;
+            flex-direction: column;
+            text-align: left;
+        }
+
+        .file-name {
+            font-size: 0.9rem;
+            font-weight: 600;
+            color: var(--text);
+            word-break: break-all;
+        }
+
+        .file-size {
+            font-size: 0.75rem;
+            color: var(--muted);
+            margin-top: 2px;
+        }
+
+        .btn-remove-file {
+            background: transparent;
+            border: none;
+            color: var(--muted);
+            cursor: pointer;
+            padding: 4px;
+            border-radius: 4px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: all 0.2s;
+        }
+
+        .btn-remove-file:hover {
+            color: var(--error);
+            background: rgba(239, 68, 68, 0.1);
+        }
+
+        /* Path Toggle Link styling */
+        .path-toggle-wrapper {
+            margin-top: 6px;
+            text-align: right;
+        }
+
+        .toggle-link {
+            font-size: 0.78rem;
+            color: var(--muted);
+            text-decoration: none;
+            transition: color 0.2s;
+            font-weight: 500;
+        }
+
+        .toggle-link:hover {
+            color: var(--accent);
+            text-decoration: underline;
+        }
+
+        @keyframes fadeIn {
+            from {
+                opacity: 0;
+                transform: translateY(4px);
+            }
+
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        /* Advanced Options Collapsible Card */
+        .advanced-card {
+            border: 1px solid var(--card-border);
+            border-radius: 10px;
+            background: rgba(255, 255, 255, 0.015);
+            margin-bottom: 12px;
+            overflow: hidden;
+            transition: all 0.3s ease;
+        }
+
+        .advanced-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 8px 16px;
+            cursor: pointer;
+            user-select: none;
+            background: rgba(255, 255, 255, 0.01);
+            transition: background 0.3s;
+        }
+
+        .advanced-header:hover {
+            background: rgba(255, 255, 255, 0.03);
+        }
+
+        .advanced-title-group {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .advanced-title {
+            font-size: 0.82rem;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.08em;
+            color: var(--muted);
+        }
+
+        .advanced-chevron {
+            color: var(--muted);
+            opacity: 0.7;
+            transition: transform 0.3s ease;
+            display: flex;
+            align-items: center;
+        }
+
+        .advanced-chevron.open {
+            transform: rotate(180deg);
+        }
+
+        .advanced-content {
+            max-height: 0;
+            opacity: 0;
+            padding: 0 20px;
+            visibility: hidden;
+            transition: max-height 0.4s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.3s ease, padding 0.3s ease;
+        }
+
+        .advanced-content.open {
+            max-height: 400px;
+            opacity: 1;
+            padding: 12px 16px;
+            visibility: visible;
+        }
+
+        .advanced-grid {
+            display: grid;
+            grid-template-columns: 1fr;
+            gap: 20px;
+        }
+
+        @media (min-width: 640px) {
+            .advanced-grid {
+                grid-template-columns: 1fr 1fr;
+            }
+            .advanced-grid .numeric-input-wrapper {
+                display: contents;
+            }
+            .advanced-grid .toggle-label {
+                grid-row: 1;
+            }
+            .advanced-grid .input-container {
+                grid-row: 2;
+            }
+            .advanced-grid .desc-container {
+                grid-row: 3;
+            }
+        }
+
+        .numeric-input-wrapper {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .input-container {
+            display: flex;
+            align-items: center;
+            height: 40px;
+        }
+
+        .desc-container {
+            font-size: 0.68rem;
+            color: var(--muted);
+            line-height: 1.4;
+            opacity: 0.85;
+        }
+
+        .numeric-input {
+            width: 100%;
+            padding: 10px 14px;
+            background: rgba(255, 255, 255, 0.03);
+            border: 1px solid var(--card-border);
+            border-radius: 8px;
+            color: var(--text);
+            font-family: 'Fira Code', monospace;
+            font-size: 0.9rem;
+            box-sizing: border-box;
+            transition: all 0.3s;
+        }
+
+        .numeric-input:focus {
+            outline: none;
+            border-color: var(--accent);
+            background: rgba(255, 255, 255, 0.05);
+            box-shadow: 0 0 10px rgba(14, 165, 233, 0.2);
+        }
+    </style>
+</head>
+
+<body>
+
+    <header>
+        <div>
+            <div class="logo"><span>JIT</span> KBC Solver</div>
+            <div class="logo-subtitle">Julia Engine | Kemeny-based Centrality Solver</div>
+        </div>
+        <a href="https://julialang.org/" target="_blank" rel="noopener noreferrer" class="julia-logo-link"
+            title="Learn more about Julia" id="julia-logo-link" aria-label="Learn more about Julia">
+            <svg xmlns="http://www.w3.org/2000/svg" width="320pt" height="200pt" version="1.1" viewBox="0 0 320 200"
+                role="img" aria-label="Julia programming language logo">
+                <g id="surface1">
+                    <path style="stroke:none;fill-rule:nonzero;fill:#fff;fill-opacity:1"
+                        d="M 67.871094 164.3125 C 67.871094 171.847656 67.023438 177.933594 65.328125 182.566406 C 63.632812 187.203125 61.222656 190.800781 58.09375 193.363281 C 54.96875 195.925781 51.21875 197.640625 46.847656 198.507812 C 42.476562 199.371094 37.613281 199.804688 32.265625 199.804688 C 25.027344 199.804688 19.488281 198.675781 15.648438 196.414062 C 11.804688 194.152344 9.882812 191.441406 9.882812 188.273438 C 9.882812 185.636719 10.953125 183.414062 13.101562 181.605469 C 15.25 179.796875 18.132812 178.894531 21.75 178.894531 C 24.464844 178.894531 26.632812 179.628906 28.25 181.097656 C 29.871094 182.566406 31.210938 184.019531 32.265625 185.449219 C 33.46875 187.03125 34.488281 188.085938 35.316406 188.613281 C 36.144531 189.140625 36.898438 189.40625 37.578125 189.40625 C 39.007812 189.40625 40.101562 188.558594 40.855469 186.863281 C 41.609375 185.167969 41.984375 181.871094 41.984375 176.972656 L 41.984375 84.050781 L 67.871094 76.929688 L 67.871094 164.3125 M 104.738281 79.414062 L 104.738281 139.214844 C 104.738281 140.875 105.058594 142.4375 105.699219 143.90625 C 106.339844 145.375 107.226562 146.640625 108.355469 147.695312 C 109.488281 148.75 110.804688 149.597656 112.3125 150.238281 C 113.820312 150.878906 115.441406 151.199219 117.175781 151.199219 C 119.132812 151.199219 121.359375 150.101562 124.070312 148.203125 C 128.363281 145.195312 130.964844 143.128906 130.964844 140.683594 C 130.964844 140.097656 130.964844 79.414062 130.964844 79.414062 L 156.738281 79.414062 L 156.738281 164.3125 L 130.964844 164.3125 L 130.964844 156.398438 C 127.574219 159.261719 123.957031 161.558594 120.113281 163.292969 C 116.269531 165.027344 112.539062 165.894531 108.921875 165.894531 C 104.703125 165.894531 100.78125 165.195312 97.164062 163.800781 C 93.546875 162.40625 90.382812 160.503906 87.671875 158.09375 C 84.957031 155.683594 82.828125 152.855469 81.28125 149.613281 C 79.738281 146.375 78.964844 142.90625 78.964844 139.214844 L 78.964844 79.414062 L 104.738281 79.414062 M 192.882812 164.3125 L 167.222656 164.3125 L 167.222656 45.277344 L 192.882812 38.15625 L 192.882812 164.3125 M 203.601562 84.050781 L 229.375 76.929688 L 229.375 164.3125 L 203.601562 164.3125 L 203.601562 84.050781 M 283.226562 120.449219 C 280.738281 121.507812 278.230469 122.730469 275.707031 124.125 C 273.183594 125.519531 270.882812 127.046875 268.8125 128.703125 C 266.738281 130.359375 265.0625 132.132812 263.78125 134.015625 C 262.5 135.898438 261.859375 137.859375 261.859375 139.894531 C 261.859375 141.476562 262.066406 143.003906 262.480469 144.472656 C 262.894531 145.941406 263.480469 147.203125 264.234375 148.257812 C 264.988281 149.3125 265.816406 150.160156 266.722656 150.800781 C 267.625 151.441406 268.605469 151.761719 269.660156 151.761719 C 271.769531 151.761719 273.898438 151.121094 276.046875 149.839844 C 278.195312 148.558594 280.585938 146.941406 283.226562 144.980469 L 283.226562 120.449219 M 309.109375 164.3125 L 283.226562 164.3125 L 283.226562 157.527344 C 281.792969 158.734375 280.398438 159.847656 279.042969 160.863281 C 277.6875 161.878906 276.160156 162.765625 274.464844 163.519531 C 272.769531 164.273438 270.867188 164.855469 268.753906 165.273438 C 266.644531 165.6875 264.15625 165.894531 261.296875 165.894531 C 257.375 165.894531 253.851562 165.328125 250.726562 164.199219 C 247.597656 163.066406 244.941406 161.523438 242.757812 159.5625 C 240.570312 157.605469 238.894531 155.285156 237.726562 152.609375 C 236.558594 149.9375 235.972656 147.015625 235.972656 143.851562 C 235.972656 140.609375 236.59375 137.671875 237.839844 135.03125 C 239.082031 132.394531 240.777344 130.023438 242.925781 127.910156 C 245.074219 125.800781 247.578125 123.917969 250.441406 122.257812 C 253.304688 120.601562 256.378906 119.074219 259.65625 117.679688 C 262.933594 116.285156 266.34375 115.007812 269.886719 113.839844 C 273.425781 112.671875 276.933594 111.558594 280.398438 110.503906 L 283.226562 109.824219 L 283.226562 101.460938 C 283.226562 96.035156 282.1875 92.191406 280.117188 89.929688 C 278.042969 87.667969 275.273438 86.539062 271.808594 86.539062 C 267.738281 86.539062 264.910156 87.519531 263.328125 89.476562 C 261.746094 91.4375 260.953125 93.808594 260.953125 96.597656 C 260.953125 98.179688 260.785156 99.726562 260.445312 101.234375 C 260.109375 102.742188 259.523438 104.058594 258.695312 105.191406 C 257.867188 106.320312 256.679688 107.226562 255.132812 107.902344 C 253.589844 108.582031 251.648438 108.921875 249.3125 108.921875 C 245.695312 108.921875 242.757812 107.882812 240.496094 105.8125 C 238.234375 103.738281 237.105469 101.121094 237.105469 97.953125 C 237.105469 95.015625 238.101562 92.285156 240.097656 89.761719 C 242.097656 87.234375 244.789062 85.066406 248.183594 83.261719 C 251.574219 81.449219 255.492188 80.019531 259.9375 78.964844 C 264.382812 77.910156 269.09375 77.382812 274.066406 77.382812 C 280.171875 77.382812 285.429688 77.929688 289.839844 79.019531 C 294.246094 80.113281 297.882812 81.675781 300.746094 83.710938 C 303.609375 85.746094 305.71875 88.195312 307.074219 91.058594 C 308.433594 93.921875 309.109375 97.128906 309.109375 100.667969 L 309.109375 164.3125" />
+                    <path style="stroke:none;fill-rule:nonzero;fill:#cb3c33;fill-opacity:1"
+                        d="M 235.273438 55.089844 C 235.273438 64.757812 227.4375 72.589844 217.773438 72.589844 C 208.105469 72.589844 200.273438 64.757812 200.273438 55.089844 C 200.273438 45.425781 208.105469 37.589844 217.773438 37.589844 C 227.4375 37.589844 235.273438 45.425781 235.273438 55.089844" />
+                    <path style="stroke:none;fill-rule:nonzero;fill:#4063d8;fill-opacity:1"
+                        d="M 72.953125 55.089844 C 72.953125 64.757812 65.117188 72.589844 55.453125 72.589844 C 45.789062 72.589844 37.953125 64.757812 37.953125 55.089844 C 37.953125 45.425781 45.789062 37.589844 55.453125 37.589844 C 65.117188 37.589844 72.953125 45.425781 72.953125 55.089844" />
+                    <path style="stroke:none;fill-rule:nonzero;fill:#9558b2;fill-opacity:1"
+                        d="M 277.320312 55.089844 C 277.320312 64.757812 269.484375 72.589844 259.820312 72.589844 C 250.15625 72.589844 242.320312 64.757812 242.320312 55.089844 C 242.320312 45.425781 250.15625 37.589844 259.820312 37.589844 C 269.484375 37.589844 277.320312 45.425781 277.320312 55.089844" />
+                    <path style="stroke:none;fill-rule:nonzero;fill:#389826;fill-opacity:1"
+                        d="M 256.300781 18.671875 C 256.300781 28.335938 248.464844 36.171875 238.800781 36.171875 C 229.132812 36.171875 221.300781 28.335938 221.300781 18.671875 C 221.300781 9.007812 229.132812 1.171875 238.800781 1.171875 C 248.464844 1.171875 256.300781 9.007812 256.300781 18.671875" />
+                </g>
+            </svg>
+        </a>
+    </header>
+
+    <div class="container">
+        <div class="glass-panel">
+            <h2>
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                    stroke-linecap="round" stroke-linejoin="round" style="color: var(--accent);">
+                    <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5" />
+                </svg>
+                Set Graph for Analysis
+            </h2>
+
+            <form id="solve-form">
+                <div class="form-group" id="input_file_container">
+                    <label>Input Graph File</label>
+
+                    <!-- Drag and Drop Zone -->
+                    <div id="dropzone" class="dropzone">
+                        <svg class="upload-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
+                            stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                            <polyline points="17 8 12 3 7 8"></polyline>
+                            <line x1="12" y1="3" x2="12" y2="15"></line>
+                        </svg>
+                        <span class="dropzone-text">Drag & drop your file here or <span
+                                class="browse-link">browse</span></span>
+                        <span class="dropzone-subtext">Supports GPKG, GeoJSON, Parquet, and CSV</span>
+                        <input type="file" id="file_picker" style="display: none;"
+                            accept=".gpkg,.geojson,.geoparquet,.parquet,.csv">
+                    </div>
+
+                    <!-- File Selected Status -->
+                    <div id="file_status" style="display: none;" class="file-status-card">
+                        <div class="file-info">
+                            <svg class="file-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
+                                stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                                <polyline points="14 2 14 8 20 8"></polyline>
+                                <line x1="16" y1="13" x2="8" y2="13"></line>
+                                <line x1="16" y1="17" x2="8" y2="17"></line>
+                            </svg>
+                            <div class="file-details">
+                                <span id="selected_file_name" class="file-name">filename.gpkg</span>
+                                <span id="selected_file_size" class="file-size">1.2 MB</span>
+                            </div>
+                        </div>
+                        <button type="button" id="remove_file_btn" class="btn-remove-file">
+                            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
+                                stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
+                                style="width: 16px; height: 16px;">
+                                <line x1="18" y1="6" x2="6" y2="18"></line>
+                                <line x1="6" y1="6" x2="18" y2="18"></line>
+                            </svg>
+                        </button>
+                    </div>
+
+                    <!-- Path Toggle Link -->
+                    <div class="path-toggle-wrapper">
+                        <a href="#" id="toggle_path_mode" class="toggle-link">Or specify absolute local file path</a>
+                    </div>
+
+                    <!-- Text Path Input (Hidden by default) -->
+                    <div id="path_input_group" style="display: none; margin-top: 10px;">
+                        <input type="text" id="input_file_path" name="input_file_path"
+                            placeholder="C:\path\to\your\street_network.gpkg">
+                        <span class="tip-text"
+                            style="font-size: 0.68rem; color: var(--muted); margin-top: 6px; display: block; padding-left: 2px;">Provide
+                            the absolute path of the local file.</span>
+                    </div>
+                </div>
+
+                <!-- Advanced Options Collapsible Card -->
+                <div class="advanced-card" id="advanced-card">
+                    <div class="advanced-header" onclick="toggleAdvancedOptions()">
+                        <div class="advanced-title-group">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
+                                style="color: var(--muted);">
+                                <circle cx="12" cy="12" r="3"></circle>
+                                <path
+                                    d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z">
+                                </path>
+                            </svg>
+                            <span class="advanced-title">Advanced Options</span>
+                        </div>
+                        <div class="advanced-chevron" id="advanced-chevron">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                stroke-width="2">
+                                <polyline points="6 9 12 15 18 9"></polyline>
+                            </svg>
+                        </div>
+                    </div>
+                    <div class="advanced-content" id="advanced-content">
+                        <div class="advanced-grid">
+                            <!-- Graph Compression Mode -->
+                            <div class="numeric-input-wrapper">
+                                <div class="toggle-label" style="display: flex; justify-content: space-between; align-items: baseline;">
+                                    <div>
+                                        <span class="toggle-title">Graph Compression</span>
+                                    </div>
+                                </div>
+                                <div class="input-container" style="justify-content: center;">
+                                    <div class="radio-toggles">
+                                        <input type="radio" id="reduced-true" name="use_reduction" value="true">
+                                        <label for="reduced-true">Compressed</label>
+                                        <input type="radio" id="reduced-false" name="use_reduction" value="false" checked>
+                                        <label for="reduced-false">Uncompressed</label>
+                                    </div>
+                                </div>
+                                <div class="desc-container">
+                                    Algorithmically contracts consecutive non-intersecting road segments (nodes of
+                                    degree 2) before constructing the adjacency matrix, resulting in significantly
+                                    faster computation times on large networks. Default: Uncompressed | Pairity with
+                                    Altafini et al, 2023 | MATLAB measure, calculates KBC values for each
+                                    segment. Recommended: Compressed | Aggregates KBC values for uninterrupted paths.
+                                </div>
+                            </div>
+                            <!-- Regularization Factor -->
+                            <div class="numeric-input-wrapper">
+                                <div class="toggle-label"
+                                    style="display: flex; justify-content: space-between; align-items: baseline;">
+                                    <div>
+                                        <span class="toggle-title">Regularization Factor</span>
+                                    </div>
+                                    <span id="reg_factor_display"
+                                        style="font-family: 'Fira Code', monospace; font-size: 0.95rem; font-weight: 700; color: var(--accent);">1e-8</span>
+                                </div>
+                                <div class="input-container">
+                                    <input type="range" id="reg_factor_slider" name="reg_factor_slider" min="-20" max="-1"
+                                        value="-8" step="1"
+                                        style="width: 100%; accent-color: var(--accent); cursor: pointer; height: 6px; background: rgba(255,255,255,0.1); border-radius: 3px; outline: none;">
+                                </div>
+                                <div class="desc-container">
+                                    Adds a small shift value (λ = 10^x | 1e-x) to the diagonal of the Laplacian. This
+                                    bridges disconnected components and guarantees numerical stability during the sparse
+                                    Cholesky factorization, and avoids Kemeny values to mathematically explode. Default
+                                    value is set at 1e-8, Recommended value is 1e-5.
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+
+
+                <button type="submit" id="submit-btn" class="btn-submit">
+                    EXECUTE KBC PIPELINE
+                </button>
+
+            </form>
+        </div>
+    </div>
+
+    <!-- -------------------------------------------------------------------
+       Progress Drawer UI Component
+    ------------------------------------------------------------------- -->
+    <div class="progress-drawer" id="drawer">
+        <!-- Expandable Terminal Log drawer -->
+        <div class="drawer-terminal" id="terminal-drawer">
+            <div class="terminal-log-container" id="terminal-logs">
+                <div style="color: var(--muted); font-style: italic; opacity: 0.5;">
+                    &gt; Waiting for engine initialization...
+                </div>
+            </div>
+        </div>
+
+        <!-- Static Progress Row -->
+        <div class="progress-row" onclick="toggleLog()">
+            <!-- Toggle indicator -->
+            <div class="chevron" id="drawer-chevron">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <polyline points="18 15 12 9 6 15"></polyline>
+                </svg>
+            </div>
+
+            <!-- SVG 3D Icosahedron proxy -->
+            <div class="ico-container">
+                <svg id="ico-icon" class="ico-svg" width="20" height="20" viewBox="0 0 100 100">
+                    <!-- Pure CSS rotating SVG icosahedron vector lines -->
+                    <polygon points="50,5 90,30 90,70 50,95 10,70 10,30" fill="none" stroke="currentColor"
+                        stroke-width="3" style="opacity:0.4;"></polygon>
+                    <polygon points="50,5 50,95" fill="none" stroke="currentColor" stroke-width="3"></polygon>
+                    <polygon points="10,30 90,30" fill="none" stroke="currentColor" stroke-width="3"></polygon>
+                    <polygon points="10,70 90,70" fill="none" stroke="currentColor" stroke-width="3"></polygon>
+                    <polyline points="50,5 10,30 50,95" fill="none" stroke="currentColor" stroke-width="3"></polyline>
+                    <polyline points="50,5 90,30 50,95" fill="none" stroke="currentColor" stroke-width="3"></polyline>
+                    <polyline points="10,70 50,5 90,70" fill="none" stroke="currentColor" stroke-width="3"></polyline>
+                </svg>
+            </div>
+
+            <!-- Progress Info labels -->
+            <div class="progress-meta">
+                <span class="progress-lbl" id="status-label">IDLE</span>
+                <div class="progress-sublbl-wrapper">
+                    <span class="progress-val" id="pct-val" style="color: var(--accent);">0.0%</span>
+                    <span class="progress-sublbl" id="sublabel-val">Waiting for run...</span>
+                </div>
+            </div>
+
+            <!-- Progress Track -->
+            <div class="progress-bar-track">
+                <div class="shimmer-sweep"></div>
+                <div class="progress-bar-fill" id="bar-fill"></div>
+            </div>
+
+            <!-- Controls panel button -->
+            <div onclick="event.stopPropagation()">
+                <button class="controls-btn" id="ctrl-btn" disabled onclick="resetDrawer()">Cancel</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Frontend Interactive Javascript Logic -->
+    <script>
+        let logOpen = false;
+        let sseSource = null;
+        let currentStatus = "idle";
+
+
+
+        function toggleLog() {
+            logOpen = !logOpen;
+            const term = document.getElementById("terminal-drawer");
+            const chevron = document.getElementById("chevron"); // fallback to selector if chevron ID mismatch
+            const targetChevron = chevron || document.getElementById("drawer-chevron");
+
+            if (logOpen) {
+                term.classList.add("open");
+                if (targetChevron) targetChevron.classList.add("open");
+            } else {
+                term.classList.remove("open");
+                if (targetChevron) targetChevron.classList.remove("open");
+            }
+        }
+
+        let advancedOpen = false;
+        function toggleAdvancedOptions() {
+            advancedOpen = !advancedOpen;
+            const content = document.getElementById("advanced-content");
+            const chevron = document.getElementById("advanced-chevron");
+            const card = document.getElementById("advanced-card");
+            if (advancedOpen) {
+                content.classList.add("open");
+                chevron.classList.add("open");
+                card.style.background = "rgba(255, 255, 255, 0.03)";
+            } else {
+                content.classList.remove("open");
+                chevron.classList.remove("open");
+                card.style.background = "rgba(255, 255, 255, 0.015)";
+            }
+        }
+
+        // Sync slider movement with text display
+        const regSlider = document.getElementById("reg_factor_slider");
+        const regDisplay = document.getElementById("reg_factor_display");
+        if (regSlider && regDisplay) {
+            regSlider.addEventListener("input", function () {
+                regDisplay.textContent = `1e${this.value}`;
+            });
+        }
+
+        // Drag & Drop / File Picker logic
+        const dropzone = document.getElementById("dropzone");
+        const filePicker = document.getElementById("file_picker");
+        const fileStatus = document.getElementById("file_status");
+        const selectedFileName = document.getElementById("selected_file_name");
+        const selectedFileSize = document.getElementById("selected_file_size");
+        const removeFileBtn = document.getElementById("remove_file_btn");
+        const togglePathMode = document.getElementById("toggle_path_mode");
+        const pathInputGroup = document.getElementById("path_input_group");
+        const inputFilePath = document.getElementById("input_file_path");
+
+        let selectedFile = null;
+        let isPathMode = false;
+
+        // Click on dropzone to browse
+        dropzone.addEventListener("click", () => {
+            filePicker.click();
+        });
+
+        // File selected via picker
+        filePicker.addEventListener("change", (e) => {
+            if (e.target.files.length > 0) {
+                handleFileSelection(e.target.files[0]);
+            }
+        });
+
+        // Drag & Drop events
+        ["dragenter", "dragover"].forEach(eventName => {
+            dropzone.addEventListener(eventName, (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                dropzone.classList.add("dragover");
+            }, false);
+        });
+
+        ["dragleave", "drop"].forEach(eventName => {
+            dropzone.addEventListener(eventName, (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                dropzone.classList.remove("dragover");
+            }, false);
+        });
+
+        dropzone.addEventListener("drop", (e) => {
+            const dt = e.dataTransfer;
+            const files = dt.files;
+            if (files.length > 0) {
+                handleFileSelection(files[0]);
+            }
+        });
+
+        function handleFileSelection(file) {
+            selectedFile = file;
+            selectedFileName.textContent = file.name;
+
+            // Format file size
+            let sizeStr = "";
+            if (file.size < 1024 * 1024) {
+                sizeStr = (file.size / 1024).toFixed(1) + " KB";
+            } else {
+                sizeStr = (file.size / (1024 * 1024)).toFixed(1) + " MB";
+            }
+            selectedFileSize.textContent = sizeStr;
+
+            // Show status card, hide dropzone
+            dropzone.style.display = "none";
+            fileStatus.style.display = "flex";
+        }
+
+        // Remove selected file
+        removeFileBtn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            selectedFile = null;
+            filePicker.value = "";
+            fileStatus.style.display = "none";
+            dropzone.style.display = "flex";
+        });
+
+        // Toggle path mode
+        togglePathMode.addEventListener("click", (e) => {
+            e.preventDefault();
+            isPathMode = !isPathMode;
+            if (isPathMode) {
+                dropzone.style.display = "none";
+                fileStatus.style.display = "none";
+                pathInputGroup.style.display = "block";
+                togglePathMode.textContent = "Or drag & drop/browse spatial file";
+            } else {
+                pathInputGroup.style.display = "none";
+                togglePathMode.textContent = "Or specify absolute local file path";
+                if (selectedFile) {
+                    fileStatus.style.display = "flex";
+                } else {
+                    dropzone.style.display = "flex";
+                }
+            }
+        });
+
+        // Send pipeline execution request
+        document.getElementById("solve-form").addEventListener("submit", function (e) {
+            e.preventDefault();
+
+            const useReduction = document.getElementById("reduced-true").checked;
+            const regExponent = parseInt(document.getElementById("reg_factor_slider").value) || -5;
+            const regFactor = Math.pow(10, regExponent);
+            let requestPromise;
+
+            if (isPathMode) {
+                const pathVal = inputFilePath.value.trim();
+                if (!pathVal) {
+                    alert("Please provide a valid absolute file path.");
+                    return;
+                }
+                const params = {
+                    input_file: pathVal,
+                    use_reduction: useReduction,
+                    reg: regFactor
+                };
+
+                requestPromise = fetch("/run", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(params)
+                });
+            } else {
+                if (!selectedFile) {
+                    alert("Please select or drop a spatial file first.");
+                    return;
+                }
+
+                const formData = new FormData();
+                formData.append("file", selectedFile);
+                formData.append("use_reduction", useReduction);
+                formData.append("reg", regFactor);
+
+                requestPromise = fetch("/run", {
+                    method: "POST",
+                    body: formData
+                });
+            }
+
+            document.getElementById("submit-btn").disabled = true;
+            document.getElementById("terminal-logs").innerHTML = `<div style="color: var(--muted); font-style: italic;">&gt; Initializing background processes...</div>`;
+
+            // Expand terminal immediately on submit
+            if (!logOpen) toggleLog();
+
+            requestPromise
+                .then(res => {
+                    if (!res.ok) {
+                        return res.json().then(d => { throw new Error(d.error || "Execution failed") });
+                    }
+                    return res.json();
+                })
+                .then(data => {
+                    startLogsStream();
+                })
+                .catch(err => {
+                    alert("Error starting pipeline: " + err.message);
+                    document.getElementById("submit-btn").disabled = false;
+                });
+        });
+
+        // SSE Streaming logic
+        function startLogsStream() {
+            if (sseSource) sseSource.close();
+
+            sseSource = new EventSource("/stream_logs");
+            const logsContainer = document.getElementById("terminal-logs");
+            const barFill = document.getElementById("bar-fill");
+            const icoIcon = document.getElementById("ico-icon");
+            const statusLabel = document.getElementById("status-label");
+            const pctVal = document.getElementById("pct-val");
+            const subLabelVal = document.getElementById("sublabel-val");
+            const ctrlBtn = document.getElementById("ctrl-btn");
+
+            currentStatus = "running";
+            statusLabel.textContent = "RUNNING";
+            icoIcon.classList.add("running");
+            barFill.className = "progress-bar-fill running";
+            ctrlBtn.textContent = "Cancel";
+            ctrlBtn.disabled = false;
+            ctrlBtn.className = "controls-btn";
+
+            let currentPhase = "";
+
+            sseSource.onmessage = function (e) {
+                const data = JSON.parse(e.data);
+
+                // Update Progress Drawer metadata
+                pctVal.textContent = data.progress.toFixed(1) + "%";
+                barFill.style.width = data.progress + "%";
+                statusLabel.textContent = data.progressLabel.toUpperCase();
+                subLabelVal.textContent = data.progressSubLabel;
+
+                const labelColorMap = {
+                    "idle": "var(--muted)",
+                    "running": "var(--accent)",
+                    "ingestion": "var(--accent)",
+                    "preparation": "var(--accent)",
+                    "kbc solve": "var(--accent)",
+                    "export": "var(--accent)",
+                    "done": "var(--done)",
+                    "error": "var(--error)"
+                };
+
+                const col = labelColorMap[data.progressLabel.toLowerCase()] || "var(--accent)";
+                pctVal.style.color = col;
+
+                // If log line is present, render it
+                if (data.type === "log" && data.line) {
+                    const l = data.line;
+
+                    // Render Phase headers
+                    if (l.isNewPhase) {
+                        const phaseDiv = document.createElement("div");
+                        phaseDiv.className = "log-phase-header";
+                        phaseDiv.textContent = l.phase;
+                        logsContainer.appendChild(phaseDiv);
+                        currentPhase = l.phase;
+                    }
+
+                    const lineDiv = document.createElement("div");
+                    lineDiv.className = "log-line";
+
+                    if (l.isTick) {
+                        lineDiv.innerHTML = `
+                            <span class="log-ts">${l.ts}</span>
+                            <span class="log-text tick">${l.text}</span>
+                        `;
+                    } else {
+                        lineDiv.innerHTML = `
+                            <span class="log-ts">${l.ts}</span>
+                            <span class="log-level ${l.level}">${l.level}</span>
+                            <span class="log-text" style="color: ${l.level === 'ERROR' ? 'var(--error)' : 'inherit'}">${l.text}</span>
+                        `;
+                    }
+
+                    logsContainer.appendChild(lineDiv);
+                    logsContainer.scrollTop = logsContainer.scrollHeight;
+                }
+
+                // Handle finalization states
+                if (data.status === "done") {
+                    currentStatus = "done";
+                    sseSource.close();
+                    icoIcon.classList.remove("running");
+                    barFill.className = "progress-bar-fill done";
+                    document.getElementById("submit-btn").disabled = false;
+
+                    ctrlBtn.textContent = "CLOSE";
+                    ctrlBtn.className = "controls-btn done";
+                    ctrlBtn.onclick = resetDrawer;
+                } else if (data.status === "error") {
+                    currentStatus = "error";
+                    sseSource.close();
+                    icoIcon.classList.remove("running");
+                    barFill.className = "progress-bar-fill error";
+                    document.getElementById("submit-btn").disabled = false;
+
+                    ctrlBtn.textContent = "CLOSE";
+                    ctrlBtn.className = "controls-btn";
+                    ctrlBtn.onclick = resetDrawer;
+                }
+            };
+
+            sseSource.onerror = function () {
+                sseSource.close();
+            };
+        }
+
+        function resetDrawer() {
+            fetch("/reset", { method: "POST" })
+                .then(res => res.json())
+                .then(data => {
+                    const logsContainer = document.getElementById("terminal-logs");
+                    const barFill = document.getElementById("bar-fill");
+                    const icoIcon = document.getElementById("ico-icon");
+                    const statusLabel = document.getElementById("status-label");
+                    const pctVal = document.getElementById("pct-val");
+                    const subLabelVal = document.getElementById("sublabel-val");
+                    const ctrlBtn = document.getElementById("ctrl-btn");
+
+                    currentStatus = "idle";
+                    statusLabel.textContent = "IDLE";
+                    icoIcon.classList.remove("running");
+                    barFill.style.width = "0%";
+                    barFill.className = "progress-bar-fill";
+                    pctVal.textContent = "0.0%";
+                    pctVal.style.color = "var(--muted)";
+                    subLabelVal.textContent = "Waiting for run...";
+                    logsContainer.innerHTML = `<div style="color: var(--muted); font-style: italic; opacity: 0.5;">&gt; Waiting for engine initialization...</div>`;
+
+                    ctrlBtn.textContent = "Cancel";
+                    ctrlBtn.disabled = true;
+                    ctrlBtn.className = "controls-btn";
+                    ctrlBtn.onclick = null;
+
+                    if (logOpen) toggleLog();
+                });
+        }
+
+
+
+    </script>
+</body>
+
+</html>
