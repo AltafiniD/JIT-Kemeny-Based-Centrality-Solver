@@ -13,6 +13,10 @@ import threading
 import webbrowser
 from urllib.parse import urlparse, unquote
 from http.server import HTTPServer, BaseHTTPRequestHandler
+from socketserver import ThreadingMixIn
+
+class ThreadingHTTPServer(ThreadingMixIn, HTTPServer):
+    daemon_threads = True
 
 # Import spatial libraries safely for type-checks if needed
 try:
@@ -27,10 +31,13 @@ gui_state = {
     "progress": 0.0,
     "progressLabel": "Idle",
     "progressSubLabel": "Waiting for run...",
-    "logLines": [],         # List of dicts: {"ts": "...", "level": "...", "text": "...", "isNewPhase": bool, "isTick": bool}
+    "logLines": [],         # List of dicts
     "active_thread": None,
     "should_cancel": False,
-    "last_run_output_path": ""
+    "last_run_output_path": "",
+    "files_queue": [],      # List of file paths to process in batch
+    "current_file_idx": 0,  # Index of active file in files_queue
+    "files_status": {}      # filename -> status ("queued", "processing", "done", "failed")
 }
 
 # Thread safety lock for gui_state
@@ -52,11 +59,24 @@ def add_gui_log(text, level="INFO", phase=None, is_new_phase=False, is_tick=Fals
 
 def update_gui_progress(pct, label=None, sub_label=None):
     with state_lock:
-        gui_state["progress"] = float(pct)
+        if gui_state["files_queue"]:
+            total_files = len(gui_state["files_queue"])
+            curr_idx = gui_state["current_file_idx"]
+            # Map single file pct (0-100) to batch slot
+            overall_pct = (curr_idx + (float(pct) / 100.0)) / total_files * 100.0
+            gui_state["progress"] = min(100.0, max(0.0, overall_pct))
+        else:
+            gui_state["progress"] = float(pct)
+            
         if label:
             gui_state["progressLabel"] = label
         if sub_label:
-            gui_state["progressSubLabel"] = sub_label
+            # Prefix the sublabel with the filename if in batch mode
+            if gui_state["files_queue"]:
+                filename = os.path.basename(gui_state["files_queue"][gui_state["current_file_idx"]])
+                gui_state["progressSubLabel"] = f"[{filename}] {sub_label}"
+            else:
+                gui_state["progressSubLabel"] = sub_label
 
 class KemenyGUIHandler(BaseHTTPRequestHandler):
     def log_message(self, format, *args):
@@ -75,6 +95,11 @@ class KemenyGUIHandler(BaseHTTPRequestHandler):
             self.end_headers()
             
             last_idx = 0
+            last_progress = -1.0
+            last_sub_label = ""
+            last_label = ""
+            last_heartbeat_time = time.time()
+            
             while True:
                 time.sleep(0.1)
                 with state_lock:
@@ -84,6 +109,14 @@ class KemenyGUIHandler(BaseHTTPRequestHandler):
                     label = gui_state["progressLabel"]
                     sub_label = gui_state["progressSubLabel"]
                     out_path = gui_state["last_run_output_path"]
+                
+                sent_something = False
+                # Check if we should send a progress/status update
+                state_changed = (
+                    current_progress != last_progress or
+                    sub_label != last_sub_label or
+                    label != last_label
+                )
                 
                 # Check for new logs to flush
                 if len(lines) > last_idx:
@@ -97,12 +130,18 @@ class KemenyGUIHandler(BaseHTTPRequestHandler):
                             "progressSubLabel": sub_label,
                             "output_path": out_path
                         }
-                        self.wfile.write(f"data: {json.dumps(data)}\n\n".encode("utf-8"))
-                        self.wfile.flush()
+                        try:
+                            self.wfile.write(f"data: {json.dumps(data)}\n\n".encode("utf-8"))
+                            self.wfile.flush()
+                        except Exception:
+                            break
                     last_idx = len(lines)
-                
-                # Periodically write progress heartbeat when running
-                if current_status in ("done", "error"):
+                    last_progress = current_progress
+                    last_sub_label = sub_label
+                    last_label = label
+                    sent_something = True
+                elif state_changed:
+                    # Send an update event even if no new log line
                     data = {
                         "type": "status",
                         "status": current_status,
@@ -111,9 +150,32 @@ class KemenyGUIHandler(BaseHTTPRequestHandler):
                         "progressSubLabel": sub_label,
                         "output_path": out_path
                     }
-                    self.wfile.write(f"data: {json.dumps(data)}\n\n".encode("utf-8"))
-                    self.wfile.flush()
+                    try:
+                        self.wfile.write(f"data: {json.dumps(data)}\n\n".encode("utf-8"))
+                        self.wfile.flush()
+                    except Exception:
+                        break
+                    last_progress = current_progress
+                    last_sub_label = sub_label
+                    last_label = label
+                    sent_something = True
+                
+                # Exit the stream connection if the run is completed or errored
+                if current_status in ("done", "error"):
                     break
+                
+                # Heartbeat keep-alive every 15 seconds to prevent browser/router timeout
+                now = time.time()
+                if sent_something:
+                    last_heartbeat_time = now
+                elif now - last_heartbeat_time >= 15.0:
+                    try:
+                        self.wfile.write(b": keep-alive\n\n")
+                        self.wfile.flush()
+                    except Exception:
+                        # Connection closed by client
+                        return
+                    last_heartbeat_time = now
                     
         # 2. Serve Premium Embedded Web App from separate index.html
         elif path in ("/", "/index.html"):
@@ -127,6 +189,27 @@ class KemenyGUIHandler(BaseHTTPRequestHandler):
             except Exception as e:
                 err_msg = f"<html><body><h1>Error reading index.html</h1><p>{e}</p></body></html>"
                 self.wfile.write(err_msg.encode("utf-8"))
+                
+        # 2b. Serve JavaScript modules and CSS stylesheets from /src/ directory securely
+        elif path.startswith("/src/") and (path.endswith(".js") or path.endswith(".css")):
+            base_dir = os.path.dirname(os.path.realpath(__file__))
+            src_dir = os.path.join(base_dir, "src")
+            requested_file = os.path.basename(path)
+            file_path = os.path.join(src_dir, requested_file)
+            
+            if os.path.exists(file_path):
+                self.send_response(200)
+                mime = "application/javascript; charset=utf-8" if path.endswith(".js") else "text/css; charset=utf-8"
+                self.send_header("Content-Type", mime)
+                self.end_headers()
+                try:
+                    with open(file_path, "r", encoding="utf-8") as f:
+                        self.wfile.write(f.read().encode("utf-8"))
+                except Exception:
+                    pass
+            else:
+                self.send_response(404)
+                self.end_headers()
                 
         # 3. Serve the Julia logo SVG asset dynamically from the solver root
         elif path == "/Julia Programming Language.svg":
@@ -166,17 +249,16 @@ class KemenyGUIHandler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         parsed = urlparse(self.path)
-        
         if parsed.path == "/run":
             content_type = self.headers.get("Content-Type", "")
-            input_file = ""
+            input_files = []
             use_reduction = False
+            normalize = False
             
             if "multipart/form-data" in content_type:
                 content_length = int(self.headers["Content-Length"])
                 body_bytes = self.rfile.read(content_length)
                 
-                # Extract boundary from Content-Type
                 boundary_parts = content_type.split("boundary=")
                 if len(boundary_parts) < 2:
                     self.send_response(400)
@@ -186,21 +268,16 @@ class KemenyGUIHandler(BaseHTTPRequestHandler):
                     return
                 
                 boundary = boundary_parts[1].encode("utf-8")
-                
-                # Split body by boundary to parse parts
                 parts = body_bytes.split(b"--" + boundary)
                 
                 params = {}
-                file_name = None
-                file_content = None
+                uploaded_files = []
                 
                 for part in parts:
-                    # Strip leading and trailing newlines
                     part = part.strip(b"\r\n")
                     if not part or part == b"--":
                         continue
                     
-                    # Locate headers and content separator
                     header_sep = b"\r\n\r\n"
                     idx = part.find(header_sep)
                     if idx == -1:
@@ -209,7 +286,6 @@ class KemenyGUIHandler(BaseHTTPRequestHandler):
                     headers_bytes = part[:idx]
                     content_bytes = part[idx + len(header_sep):]
                     
-                    # Extract name and filename fields from part headers
                     headers_text = headers_bytes.decode("utf-8", errors="ignore")
                     
                     import re
@@ -220,124 +296,207 @@ class KemenyGUIHandler(BaseHTTPRequestHandler):
                     filename = filename_match.group(1) if filename_match else None
                     
                     if filename:
-                        file_name = filename
-                        file_content = content_bytes
+                        uploaded_files.append((filename, content_bytes))
                     elif name:
                         val = content_bytes.decode("utf-8", errors="ignore").strip()
                         params[name] = val
                 
                 use_reduction = params.get("use_reduction") == "true"
+                normalize = params.get("normalize") == "true"
                 try:
                     reg = float(params.get("reg", 1e-8))
                 except (ValueError, TypeError):
                     reg = 1e-8
                 input_file_path = params.get("input_file_path", "").strip()
                 
-                if file_name and file_content:
-                    # Save the uploaded file to local uploads/ directory
-                    uploads_dir = os.path.join(os.path.dirname(os.path.realpath(__file__)), "uploads")
-                    os.makedirs(uploads_dir, exist_ok=True)
-                    target_input_path = os.path.join(uploads_dir, file_name)
-                    with open(target_input_path, "wb") as f:
-                        f.write(file_content)
-                    input_file = target_input_path
+                uploads_dir = os.path.join(os.path.dirname(os.path.realpath(__file__)), "uploads")
+                os.makedirs(uploads_dir, exist_ok=True)
+                
+                if uploaded_files:
+                    for filename, file_content in uploaded_files:
+                        target_input_path = os.path.join(uploads_dir, filename)
+                        with open(target_input_path, "wb") as f:
+                            f.write(file_content)
+                        input_files.append(target_input_path)
                 elif input_file_path:
-                    input_file = input_file_path
+                    # Support multiple files separated by semicolon/comma in path mode
+                    paths = [p.strip() for p in input_file_path.replace(",", ";").split(";") if p.strip()]
+                    input_files = [p for p in paths if os.path.exists(p)]
                 else:
                     self.send_response(400)
                     self.send_header("Content-Type", "application/json")
                     self.end_headers()
-                    self.wfile.write(json.dumps({"error": "No file uploaded and no path specified."}).encode("utf-8"))
+                    self.wfile.write(json.dumps({"error": "No files uploaded and no paths specified."}).encode("utf-8"))
                     return
             else:
-                # Handle standard JSON request
+                # Handle JSON request
                 content_length = int(self.headers["Content-Length"])
                 body = self.rfile.read(content_length).decode("utf-8")
                 params = json.loads(body)
                 
-                input_file = params.get("input_file", "").strip()
+                input_file_path = params.get("input_file", "").strip()
                 use_reduction = params.get("use_reduction", True)
+                normalize = params.get("normalize", False)
                 try:
                     reg = float(params.get("reg", 1e-8))
                 except (ValueError, TypeError):
                     reg = 1e-8
+                
+                if input_file_path:
+                    paths = [p.strip() for p in input_file_path.replace(",", ";").split(";") if p.strip()]
+                    input_files = [p for p in paths if os.path.exists(p)]
 
-            # Input validations
-            if not input_file or not os.path.exists(input_file):
+            # Validate at least one file was found
+            if not input_files:
                 self.send_response(400)
                 self.send_header("Content-Type", "application/json")
                 self.end_headers()
-                self.wfile.write(json.dumps({"error": f"Input file not found: '{input_file}'"}).encode("utf-8"))
+                self.wfile.write(json.dumps({"error": "No valid existing files found to process."}).encode("utf-8"))
                 return
-
-            # Always write output to the integrated folder
+ 
             outputs_dir = os.path.join(os.path.dirname(os.path.realpath(__file__)), "outputs")
             os.makedirs(outputs_dir, exist_ok=True)
-            output_file = os.path.join(outputs_dir, os.path.basename(input_file))
-
-            # Setup background thread to launch execution
+            total_files = len(input_files)
+            
+            # Setup background thread to launch sequential batch execution
             with state_lock:
                 gui_state["status"] = "running"
-                gui_state["progress"] = 5.0
+                gui_state["progress"] = 0.0
                 gui_state["progressLabel"] = "Ingestion"
-                gui_state["progressSubLabel"] = "Starting execution..."
+                gui_state["progressSubLabel"] = "Initializing batch queue..."
                 gui_state["logLines"] = []
                 gui_state["should_cancel"] = False
-                gui_state["last_run_output_path"] = output_file
-            
-            # Run KBC pipeline without export_dual_path parameter
+                gui_state["files_queue"] = input_files
+                gui_state["current_file_idx"] = 0
+                gui_state["files_status"] = {os.path.basename(f): "queued" for f in input_files}
+                gui_state["last_run_output_path"] = os.path.join(outputs_dir, os.path.basename(input_files[0]))
                 
             def bg_runner():
-                try:
+                global pipeline_runner_fn
+                if pipeline_runner_fn is None:
+                    add_gui_log("Pipeline execution function not registered!", level="ERROR")
+                    return
+                
+                total_files = len(input_files)
+                add_gui_log(f"Starting batch process of {total_files} file(s)...", is_new_phase=True, phase="Ingestion")
+                
+                failed_count = 0
+                completed_count = 0
+                
+                for idx, input_file in enumerate(input_files):
+                    filename = os.path.basename(input_file)
+                    
+                    with state_lock:
+                        if gui_state["should_cancel"]:
+                            add_gui_log("Batch execution cancelled by user.", is_new_phase=True, phase="IDLE")
+                            break
+                        gui_state["current_file_idx"] = idx
+                        gui_state["files_status"][filename] = "processing"
+                        gui_state["progressLabel"] = "Ingestion"
+                        gui_state["progressSubLabel"] = f"[{filename}] Starting..."
+                    
+                    add_gui_log(f"--- Processing file {idx + 1} of {total_files}: {filename} ---", is_new_phase=True, phase="Ingestion")
+                    output_file = os.path.join(outputs_dir, filename)
+                    
+                    with state_lock:
+                        gui_state["last_run_output_path"] = output_file
+                    
                     def log_cb(text, level, phase, is_new, is_tick=False):
                         add_gui_log(text, level, phase, is_new, is_tick)
+                    
+                    try:
+                        pipeline_runner_fn(
+                            input_file, output_file,
+                            use_reduction=use_reduction,
+                            reg=reg,
+                            normalize=normalize,
+                            log_callback=log_cb
+                        )
+                        with state_lock:
+                            gui_state["files_status"][filename] = "done"
+                        completed_count += 1
+                        add_gui_log(f"Successfully processed {filename}.", is_new_phase=True, phase="Ingestion")
+                    except Exception as e:
+                        import traceback
+                        tb = traceback.format_exc()
+                        add_gui_log(f"Failed to process {filename}. Error: {e}", level="ERROR", is_new_phase=True, phase="Ingestion")
+                        add_gui_log(tb, level="ERROR", is_tick=True)
                         
-                    global pipeline_runner_fn
-                    if pipeline_runner_fn is None:
-                        raise RuntimeError("Pipeline execution function not registered in GUI server!")
-                        
-                    pipeline_runner_fn(
-                        input_file, output_file, 
-                        use_reduction=use_reduction, 
-                        reg=reg,
-                        log_callback=log_cb
-                    )
-                    with state_lock:
-                        gui_state["status"] = "done"
+                        with state_lock:
+                            gui_state["files_status"][filename] = "failed"
+                        failed_count += 1
+                        continue
+                
+                with state_lock:
+                    if gui_state["should_cancel"]:
+                        gui_state["status"] = "idle"
+                        gui_state["progress"] = 0.0
+                        gui_state["progressLabel"] = "Idle"
+                        gui_state["progressSubLabel"] = "Run cancelled."
+                    else:
                         gui_state["progress"] = 100.0
-                        gui_state["progressLabel"] = "DONE"
-                        gui_state["progressSubLabel"] = "Centrality export successful!"
-                    add_gui_log("Pipeline run complete! Results written successfully.", is_new_phase=True, phase="DONE")
-                except Exception as e:
-                    import traceback
-                    tb = traceback.format_exc()
-                    with state_lock:
-                        gui_state["status"] = "error"
-                        gui_state["progress"] = 100.0
-                        gui_state["progressLabel"] = "ERROR"
-                        gui_state["progressSubLabel"] = str(e)
-                    add_gui_log(f"Pipeline crashed! Error: {e}", level="ERROR", is_new_phase=True, phase="ERROR")
-                    add_gui_log(tb, level="ERROR", is_tick=True)
-
+                        if failed_count == total_files:
+                            gui_state["status"] = "error"
+                            gui_state["progressLabel"] = "ERROR"
+                            gui_state["progressSubLabel"] = f"All {total_files} file(s) failed."
+                        elif failed_count > 0:
+                            gui_state["status"] = "done"
+                            gui_state["progressLabel"] = "DONE"
+                            gui_state["progressSubLabel"] = f"Completed with errors ({completed_count} Succeeded, {failed_count} Failed)"
+                        else:
+                            gui_state["status"] = "done"
+                            gui_state["progressLabel"] = "DONE"
+                            gui_state["progressSubLabel"] = f"All {total_files} file(s) processed successfully!"
+                
+                summary_msg = f"Batch finished: {completed_count} Succeeded, {failed_count} Failed."
+                add_gui_log(summary_msg, is_new_phase=True, phase="DONE")
+ 
             thread = threading.Thread(target=bg_runner)
             thread.start()
             
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.end_headers()
-            self.wfile.write(json.dumps({"status": "launched", "output_file": output_file}).encode("utf-8"))
-
+            self.wfile.write(json.dumps({"status": "launched", "total_files": total_files}).encode("utf-8"))
+ 
         elif parsed.path == "/reset":
             with state_lock:
+                gui_state["should_cancel"] = True
                 gui_state["status"] = "idle"
                 gui_state["progress"] = 0.0
                 gui_state["progressLabel"] = "Idle"
                 gui_state["progressSubLabel"] = "Waiting for run..."
                 gui_state["logLines"] = []
+                gui_state["files_queue"] = []
+                gui_state["current_file_idx"] = 0
+                gui_state["files_status"] = {}
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.end_headers()
             self.wfile.write(json.dumps({"status": "reset"}).encode("utf-8"))
+            
+        elif parsed.path == "/open_outputs":
+            outputs_dir = os.path.join(os.path.dirname(os.path.realpath(__file__)), "outputs")
+            os.makedirs(outputs_dir, exist_ok=True)
+            status = "success"
+            error = None
+            try:
+                if sys.platform == "win32":
+                    os.startfile(outputs_dir)
+                elif sys.platform == "darwin":
+                    import subprocess
+                    subprocess.Popen(["open", outputs_dir])
+                else: # linux or other Unix
+                    import subprocess
+                    subprocess.Popen(["xdg-open", outputs_dir])
+            except Exception as e:
+                status = "failed"
+                error = str(e)
+                
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(json.dumps({"status": status, "error": error}).encode("utf-8"))
             
         else:
             self.send_response(404)
@@ -353,7 +512,7 @@ def run_gui_server(port, pipeline_fn):
     
     for attempt in range(max_attempts):
         try:
-            server = HTTPServer(("127.0.0.1", bind_port), KemenyGUIHandler)
+            server = ThreadingHTTPServer(("127.0.0.1", bind_port), KemenyGUIHandler)
             print(f"KBC Solver GUI > Booting local web server on port {bind_port}...")
             break
         except OSError as e:

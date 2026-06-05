@@ -6,6 +6,12 @@ using DataFrames
 using JSON3
 using Dates
 
+# Helper: emit a tagged log line to stdout immediately (real-time streaming to Python)
+function jlog(tag::String, msg::String)
+    println(stdout, "$(tag) ▶ $(msg)")
+    flush(stdout)
+end
+
 # Include core library modules
 include(joinpath(@__DIR__, "src", "KemenySolver.jl"))
 using .KemenySolver
@@ -49,7 +55,8 @@ function parse_args(args)
             reg_val = parse(Float64, args[i+1])
             i += 1
         else
-            println("Warning: Unknown option: ", args[i])
+            println(stdout, "Warning: Unknown option: $(args[i])")
+            flush(stdout)
         end
         i += 1
     end
@@ -58,7 +65,7 @@ function parse_args(args)
 end
 
 function load_geojson(path::String)::DataFrame
-    @info "Ingestion ▶ Parsing GeoJSON natively using JSON3: $path"
+    jlog("Ingestion", "Parsing GeoJSON natively using JSON3: $path")
     geojson_str = read(path, String)
     geojson = JSON3.read(geojson_str)
     
@@ -109,12 +116,12 @@ function load_geojson(path::String)::DataFrame
     end
     
     df = DataFrame(rows)
-    @info "Ingestion ▶ Parsed $(nrow(df)) LineString features from GeoJSON."
+    jlog("Ingestion", "Parsed $(nrow(df)) LineString features from GeoJSON.")
     return df
 end
 
 function save_geojson(df::DataFrame, original_geojson_path::String, output_path::String)
-    @info "Export ▶ Writing results back to GeoJSON: $output_path"
+    jlog("Export", "Writing results back to GeoJSON: $output_path")
     geojson_str = read(original_geojson_path, String)
     geojson = JSON3.read(geojson_str)
     
@@ -155,24 +162,28 @@ function save_geojson(df::DataFrame, original_geojson_path::String, output_path:
     open(output_path, "w") do io
         JSON3.write(io, new_geojson)
     end
-    @info "Export ▶ Wrote $(length(new_features)) features to GeoJSON."
+    jlog("Export", "Wrote $(length(new_features)) features to GeoJSON.")
 end
 
 function main()
     input_file, output_file, use_reduction, reg_val = parse_args(ARGS)
     
     start_time = now()
-    @info "KBC Solver ▶ Starting analysis pipeline at $(Dates.format(start_time, "HH:mm:ss"))"
+    start_str = Dates.format(start_time, "HH:mm:ss")
+    jlog("KBC Solver", "Starting analysis pipeline at $start_str")
+    jlog("KBC Solver", "Regularization factor: reg = $reg_val | Graph mode: $(use_reduction ? "Compressed (degree-2 reduction)" : "Uncompressed (no reduction)")")
     
     # Ingestion phase
     df = if endswith(input_file, ".geojson")
         load_geojson(input_file)
     elseif endswith(input_file, ".csv")
-        @info "Ingestion ▶ Loading CSV: $input_file"
+        jlog("Ingestion", "Loading CSV: $input_file")
         CSV.read(input_file, DataFrame)
     else
         error("Unsupported input file format. Only .csv and .geojson are supported in pure-Julia.")
     end
+    
+    jlog("Ingestion", "Dataset loaded. $(nrow(df)) features.")
     
     # Standardize/Clean fields
     if !("seg_id" in names(df))
@@ -181,7 +192,7 @@ function main()
     
     # Coordinate-independent length computation
     if !("length" in names(df))
-        @info "Preparation ▶ Computing lengths adaptively (coordinate-independent)..."
+        jlog("Preparation", "Computing lengths adaptively (coordinate-independent)...")
         lengths = Float64[]
         z1_col = "z1" in names(df) ? df.z1 : zeros(Float64, nrow(df))
         z2_col = "z2" in names(df) ? df.z2 : zeros(Float64, nrow(df))
@@ -193,30 +204,35 @@ function main()
             push!(lengths, l)
         end
         df[!, :length] = lengths
+        jlog("Preparation", "Lengths computed for $(nrow(df)) segments.")
     else
-        @info "Preparation ▶ Preserving existing 'length' column."
+        jlog("Preparation", "Preserving existing 'length' column.")
     end
     
     # Build primal graph — prefer uv-based topology when available
     # (exact OSM junction IDs, no coordinate rounding)
-    @info "Preparation ▶ Building primal graph..."
+    jlog("Preparation", "Building primal graph...")
     primal_meta = if "node_u_str" in names(df) && "node_v_str" in names(df)
-        @info "Preparation ▶ uv column detected — using exact junction IDs (bypasses coordinate hashing)."
+        jlog("Preparation", "uv column detected — using exact junction IDs (bypasses coordinate hashing).")
         build_primal_from_uv(df)
     else
-        @info "Preparation ▶ No uv column — falling back to coordinate-based junction matching."
+        jlog("Preparation", "No uv column — falling back to coordinate-based junction matching.")
         build_primal_graph(df)
     end
     
+    jlog("Preparation", "Primal graph built: $(nrow(primal_meta)) segments.")
+    
     # Solve Kemeny centrality
-    @info "Solve ▶ Running Kemeny sparse linear algebra..."
+    jlog("Solve", "Running Kemeny sparse linear algebra...")
     results_df = compute_kbc(primal_meta; use_reduction=use_reduction, reg=reg_val)
+    
+    jlog("Solve", "Kemeny centrality computed for all segments.")
     
     # Export phase
     if endswith(output_file, ".geojson") && endswith(input_file, ".geojson")
         save_geojson(results_df, input_file, output_file)
     else
-        @info "Export ▶ Writing results to CSV: $output_file"
+        jlog("Export", "Writing results to CSV: $output_file")
         df_to_join = df
         for col in ["KBC", "KBC_log"]
             if col in names(df_to_join)
@@ -229,7 +245,7 @@ function main()
     end
     
     dur = round((now() - start_time).value / 1000.0, digits=2)
-    @info "KBC Solver ▶ Analysis complete in $(dur)s."
+    jlog("KBC Solver", "Analysis complete in $(dur)s.")
 end
 
 main()

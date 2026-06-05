@@ -7,6 +7,9 @@ using SparseArrays
 
 export reduce_graph
 
+# Helper: emit a tagged log line to stdout immediately (real-time streaming)
+_jlog(tag::String, msg::String) = (println(stdout, "$(tag) ▶ $(msg)"); flush(stdout))
+
 """
     reduce_graph(primal_meta::DataFrame, weights::Vector{Float64})
         -> (GR, mapback::Vector{Int}, reduced_weights::Vector{Float64})
@@ -153,7 +156,7 @@ function reduce_graph(primal_meta::DataFrame, weights::Vector{Float64})
     reduced_weights = Float64[GR.weights[src(e), dst(e)] for e in edges(GR)]
 
     n_r = ne(GR)
-    @info "NetworkReduction ▶ $(n_segs) segments → $(n_r) reduced edges ($(round(100*(1 - n_r/n_segs); digits=1))% reduction)"
+    _jlog("NetworkReduction", "$(n_segs) segments → $(n_r) reduced edges ($(round(100*(1 - n_r/n_segs); digits=1))% reduction)")
 
     return GR, mapback, reduced_weights
 end

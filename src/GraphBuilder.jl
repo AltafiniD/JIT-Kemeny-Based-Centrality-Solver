@@ -5,6 +5,9 @@ using LinearAlgebra
 
 export build_primal_graph, build_primal_from_uv
 
+# Helper: emit a tagged log line to stdout immediately (real-time streaming)
+_jlog(tag::String, msg::String) = (println(stdout, "$(tag) ▶ $(msg)"); flush(stdout))
+
 """
     build_primal_graph(segments_df::DataFrame) -> DataFrame
 
@@ -99,7 +102,7 @@ function build_primal_from_uv(df::DataFrame)::DataFrame
     end
 
     n_nodes = counter[]
-    @info "GraphBuilder ▶ uv-based primal: $(n) turns → $(n_nodes) unique junction nodes."
+    _jlog("GraphBuilder", "uv-based primal: $(n) turns → $(n_nodes) unique junction nodes.")
 
     return DataFrame(
         seg_id = df.seg_id,

@@ -12,889 +12,15 @@
     <link
         href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500;700&family=Outfit:wght@300;400;600;800&display=swap"
         rel="stylesheet">
-
     <!-- Styled CSS -->
-    <style>
-        :root {
-            --bg: #020617;
-            /* Rich dark blue */
-            --card-bg: rgba(255, 255, 255, 0.02);
-            --card-border: rgba(255, 255, 255, 0.06);
-            --accent: #0ea5e9;
-            /* Sky blue */
-            --accent-hover: #0284c7;
-            --text: #f3f4f6;
-            --muted: #9ca3af;
-            --glass-blur: blur(20px);
-            --error: #ef4444;
-            --warn: #f59e0b;
-            --done: #10b981;
-        }
-
-        body {
-            background-color: var(--bg);
-            color: var(--text);
-            font-family: 'Outfit', sans-serif;
-            margin: 0;
-            padding: 0 0 48px 0;
-            box-sizing: border-box;
-            overflow-x: hidden;
-            display: flex;
-            flex-direction: column;
-            min-height: 100vh;
-            background-image:
-                radial-gradient(at 0% 0%, rgba(14, 165, 233, 0.12) 0px, transparent 50%),
-                radial-gradient(at 100% 100%, rgba(16, 185, 129, 0.05) 0px, transparent 50%),
-                linear-gradient(135deg, #020617 0%, #000000 100%);
-        }
-
-        header {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            padding: 0 40px;
-            height: 60px;
-            box-sizing: border-box;
-            border-bottom: 1px solid var(--card-border);
-            background: rgba(11, 13, 25, 0.5);
-            backdrop-filter: var(--glass-blur);
-        }
-
-        .logo {
-            display: flex;
-            align-items: center;
-            gap: 12px;
-            font-weight: 800;
-            font-size: 1.25rem;
-            letter-spacing: 0.08em;
-            text-transform: uppercase;
-        }
-
-        .logo span {
-            color: var(--accent);
-        }
-
-        .logo-subtitle {
-            font-size: 0.65rem;
-            text-transform: uppercase;
-            letter-spacing: 0.2em;
-            color: var(--muted);
-            margin-left: 2px;
-            margin-top: -2px;
-        }
-
-        .julia-logo-link {
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            text-decoration: none;
-            color: var(--text);
-            opacity: 0.8;
-            transition: opacity 0.2s ease;
-        }
-
-        .julia-logo-link:hover {
-            opacity: 1;
-        }
-
-        .julia-logo-link img,
-        .julia-logo-link svg {
-            display: block;
-            width: 68px;
-            height: auto;
-        }
-
-        .container {
-            max-width: 800px;
-            width: 100%;
-            margin: auto;
-            padding: 12px 20px;
-            box-sizing: border-box;
-        }
-
-        .glass-panel {
-            background: var(--card-bg);
-            backdrop-filter: var(--glass-blur);
-            -webkit-backdrop-filter: var(--glass-blur);
-            border: 1px solid var(--card-border);
-            border-radius: 16px;
-            padding: 10px;
-            box-shadow: 0 10px 40px rgba(0, 0, 0, 0.3);
-        }
-
-        h2 {
-            font-weight: 600;
-            font-size: 1.3rem;
-            margin-top: 0;
-            margin-bottom: 12px;
-            display: flex;
-            align-items: center;
-            gap: 12px;
-            border-bottom: 1px solid var(--card-border);
-            padding-bottom: 8px;
-        }
-
-        .form-group {
-            margin-bottom: 12px;
-        }
-
-        label {
-            display: block;
-            font-size: 0.8rem;
-            font-weight: 600;
-            text-transform: uppercase;
-            letter-spacing: 0.1em;
-            color: var(--muted);
-            margin-bottom: 4px;
-        }
-
-        input[type="text"] {
-            width: 100%;
-            padding: 12px 16px;
-            background: rgba(255, 255, 255, 0.03);
-            border: 1px solid var(--card-border);
-            border-radius: 8px;
-            color: var(--text);
-            font-family: inherit;
-            font-size: 0.95rem;
-            box-sizing: border-box;
-            transition: all 0.3s;
-        }
-
-        input[type="text"]:focus {
-            outline: none;
-            border-color: var(--accent);
-            background: rgba(255, 255, 255, 0.05);
-            box-shadow: 0 0 12px rgba(14, 165, 233, 0.25);
-        }
-
-        .row {
-            display: flex;
-            gap: 20px;
-        }
-
-        .col {
-            flex: 1;
-        }
-
-        .toggle-group {
-            background: rgba(255, 255, 255, 0.01);
-            border: 1px solid var(--card-border);
-            border-radius: 8px;
-            padding: 16px;
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            margin-bottom: 20px;
-        }
-
-        .toggle-label {
-            display: flex;
-            flex-direction: column;
-        }
-
-        .toggle-title {
-            font-size: 0.9rem;
-            font-weight: 600;
-        }
-
-        .toggle-desc {
-            font-size: 0.72rem;
-            color: var(--muted);
-            margin-top: 4px;
-        }
-
-        /* Radio Toggle Switch */
-        .radio-toggles {
-            display: flex;
-            background: rgba(0, 0, 0, 0.2);
-            border-radius: 8px;
-            padding: 4px;
-            border: 1px solid var(--card-border);
-        }
-
-        .radio-toggles input[type="radio"] {
-            display: none;
-        }
-
-        .radio-toggles label {
-            padding: 6px 12px;
-            font-size: 0.75rem;
-            font-weight: 600;
-            cursor: pointer;
-            border-radius: 6px;
-            transition: all 0.3s;
-            margin: 0;
-            text-transform: uppercase;
-            letter-spacing: 0.05em;
-            text-align: center;
-        }
-
-        .radio-toggles input[type="radio"]:checked+label {
-            background: var(--accent);
-            color: white;
-            box-shadow: 0 2px 8px rgba(99, 102, 241, 0.4);
-        }
-
-        /* Standard Checkbox Switch */
-        .switch {
-            position: relative;
-            display: inline-block;
-            width: 44px;
-            height: 24px;
-        }
-
-        .switch input {
-            opacity: 0;
-            width: 0;
-            height: 0;
-        }
-
-        .slider {
-            position: absolute;
-            cursor: pointer;
-            top: 0;
-            left: 0;
-            right: 0;
-            bottom: 0;
-            background-color: rgba(255, 255, 255, 0.05);
-            border: 1px solid var(--card-border);
-            transition: .4s;
-            border-radius: 24px;
-        }
-
-        .slider:before {
-            position: absolute;
-            content: "";
-            height: 16px;
-            width: 16px;
-            left: 3px;
-            bottom: 3px;
-            background-color: var(--muted);
-            transition: .4s;
-            border-radius: 50%;
-        }
-
-        input:checked+.slider {
-            background-color: var(--accent);
-            border-color: var(--accent);
-        }
-
-        input:checked+.slider:before {
-            transform: translateX(20px);
-            background-color: white;
-        }
-
-        .btn-submit {
-            width: 100%;
-            background: var(--accent);
-            color: white;
-            border: none;
-            padding: 10px 16px;
-            border-radius: 8px;
-            font-family: inherit;
-            font-size: 0.92rem;
-            font-weight: 600;
-            letter-spacing: 0.05em;
-            cursor: pointer;
-            transition: all 0.3s;
-            box-shadow: 0 4px 15px rgba(14, 165, 233, 0.35);
-        }
-
-        .btn-submit:hover:not(:disabled) {
-            background: var(--accent-hover);
-            transform: translateY(-1px);
-            box-shadow: 0 6px 20px rgba(14, 165, 233, 0.5);
-        }
-
-        .btn-submit:disabled {
-            background: rgba(255, 255, 255, 0.05);
-            color: var(--muted);
-            cursor: not-allowed;
-            box-shadow: none;
-            border: 1px solid var(--card-border);
-        }
-
-        /* -------------------------------------------------------------------
-           Progress Drawer Styles
-        ------------------------------------------------------------------- */
-        .progress-drawer {
-            position: fixed;
-            bottom: 0;
-            left: 0;
-            right: 0;
-            border-top: 1px solid var(--card-border);
-            display: flex;
-            flex-direction: column;
-            box-shadow: 0 -8px 30px rgba(0, 0, 0, 0.6);
-            z-index: 60;
-            background: rgba(10, 10, 15, 0.65);
-            backdrop-filter: var(--glass-blur);
-            -webkit-backdrop-filter: var(--glass-blur);
-            transition: all 0.4s ease;
-        }
-
-        .drawer-terminal {
-            height: 0;
-            overflow: hidden;
-            transition: height 0.4s cubic-bezier(0.2, 0.8, 0.2, 1);
-            border-bottom: none;
-            display: flex;
-            flex-direction: column;
-            position: relative;
-        }
-
-        .drawer-terminal.open {
-            height: 320px;
-            border-bottom: 1px solid var(--card-border);
-        }
-
-        .terminal-log-container {
-            flex: 1;
-            overflow-y: auto;
-            padding: 16px 24px;
-            font-family: 'Fira Code', monospace;
-            font-size: 0.72rem;
-            line-height: 1.6;
-            background: rgba(0, 0, 0, 0.25);
-            color: var(--text);
-            scroll-behavior: smooth;
-        }
-
-        .log-line {
-            display: flex;
-            gap: 12px;
-            margin-bottom: 3px;
-        }
-
-        .log-ts {
-            color: var(--muted);
-            width: 64px;
-            flex-shrink: 0;
-            opacity: 0.6;
-            font-size: 0.65rem;
-        }
-
-        .log-level {
-            width: 44px;
-            flex-shrink: 0;
-            font-weight: 700;
-            text-align: right;
-            font-size: 0.68rem;
-        }
-
-        .log-level.INFO {
-            color: var(--text);
-        }
-
-        .log-level.WARN {
-            color: var(--warn);
-        }
-
-        .log-level.ERROR {
-            color: var(--error);
-        }
-
-        .log-text {
-            flex: 1;
-            word-break: break-all;
-        }
-
-        .log-text.tick {
-            color: var(--muted);
-            opacity: 0.55;
-            font-size: 0.68rem;
-            padding-left: 56px;
-        }
-
-        .log-phase-header {
-            margin: 14px 0 6px 0;
-            color: var(--accent);
-            font-weight: 800;
-            text-transform: uppercase;
-            font-size: 0.6rem;
-            letter-spacing: 0.15em;
-            display: flex;
-            align-items: center;
-            gap: 12px;
-        }
-
-        .log-phase-header::before {
-            content: '';
-            height: 1px;
-            width: 16px;
-            background: var(--accent);
-            opacity: 0.5;
-            display: inline-block;
-        }
-
-        .log-phase-header::after {
-            content: '';
-            height: 1px;
-            flex: 1;
-            background: var(--accent);
-            opacity: 0.15;
-            display: inline-block;
-        }
-
-        /* 3D Rotating Icosahedron Animation */
-        .ico-container {
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            flex-shrink: 0;
-        }
-
-        .ico-svg {
-            animation: rotate-ico 10s infinite linear;
-            transform-origin: center;
-        }
-
-        .ico-svg.running {
-            animation-duration: 2s;
-        }
-
-        @keyframes rotate-ico {
-            0% {
-                transform: rotate(0deg);
-            }
-
-            100% {
-                transform: rotate(360deg);
-            }
-        }
-
-        /* Progress Row visible bar */
-        .progress-row {
-            display: flex;
-            align-items: center;
-            gap: 16px;
-            padding: 10px 24px;
-            height: 48px;
-            box-sizing: border-box;
-            cursor: pointer;
-            user-select: none;
-            transition: background 0.3s;
-        }
-
-        .progress-row:hover {
-            background: rgba(255, 255, 255, 0.02);
-        }
-
-        .chevron {
-            color: var(--muted);
-            opacity: 0.6;
-            display: flex;
-            align-items: center;
-            transition: transform 0.3s;
-        }
-
-        .chevron.open {
-            transform: rotate(180deg);
-        }
-
-        .progress-meta {
-            display: flex;
-            flex-direction: column;
-            min-width: 160px;
-        }
-
-        .progress-lbl {
-            font-size: 0.6rem;
-            color: var(--muted);
-            text-transform: uppercase;
-            letter-spacing: 0.08em;
-            font-weight: 600;
-        }
-
-        .progress-sublbl-wrapper {
-            display: flex;
-            align-items: baseline;
-            gap: 8px;
-            margin-top: -2px;
-        }
-
-        .progress-val {
-            font-size: 0.82rem;
-            font-weight: 800;
-        }
-
-        .progress-sublbl {
-            font-size: 0.62rem;
-            color: var(--muted);
-            opacity: 0.7;
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
-            max-width: 110px;
-        }
-
-        .progress-bar-track {
-            flex: 1;
-            height: 8px;
-            background: rgba(255, 255, 255, 0.04);
-            border-radius: 4px;
-            overflow: hidden;
-            position: relative;
-        }
-
-        .progress-bar-fill {
-            height: 100%;
-            width: 0%;
-            background: var(--accent);
-            border-radius: 4px;
-            transition: width 0.4s cubic-bezier(0.4, 0, 0.2, 1), background 0.3s;
-            box-shadow: none;
-            position: relative;
-        }
-
-        .progress-bar-fill.running {
-            box-shadow: 0 0 12px rgba(99, 102, 241, 0.5);
-            background: var(--accent);
-        }
-
-        .progress-bar-fill.done {
-            background: var(--done);
-            box-shadow: 0 0 12px rgba(16, 185, 129, 0.5);
-        }
-
-        .progress-bar-fill.error {
-            background: var(--error);
-            box-shadow: 0 0 12px rgba(239, 68, 68, 0.5);
-        }
-
-        .shimmer-sweep {
-            position: absolute;
-            top: 0;
-            bottom: 0;
-            width: 150px;
-            background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.15), transparent);
-            animation: shimmer 5s infinite linear;
-        }
-
-        @keyframes shimmer {
-            0% {
-                left: -150px;
-            }
-
-            100% {
-                left: 100%;
-            }
-        }
-
-        .controls-btn {
-            background: rgba(255, 255, 255, 0.04);
-            border: 1px solid var(--card-border);
-            color: var(--text);
-            border-radius: 6px;
-            padding: 5px 12px;
-            font-size: 0.65rem;
-            font-weight: 700;
-            cursor: pointer;
-            transition: all 0.3s;
-            text-transform: uppercase;
-            letter-spacing: 0.05em;
-        }
-
-        .controls-btn:hover {
-            background: rgba(255, 255, 255, 0.08);
-            border-color: rgba(255, 255, 255, 0.2);
-        }
-
-        .controls-btn.done {
-            color: var(--done);
-            border-color: rgba(16, 185, 129, 0.3);
-            background: rgba(16, 185, 129, 0.05);
-        }
-
-        .controls-btn.done:hover {
-            background: rgba(16, 185, 129, 0.12);
-        }
-
-
-        /* Dropzone Styles */
-        .dropzone {
-            border: 2px dashed var(--card-border);
-            border-radius: 12px;
-            background: rgba(255, 255, 255, 0.01);
-            padding: 10px 20px;
-            text-align: center;
-            cursor: pointer;
-            transition: all 0.3s ease;
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            justify-content: center;
-            min-height: 65px;
-        }
-
-        .dropzone:hover,
-        .dropzone.dragover {
-            border-color: var(--accent);
-            background: rgba(14, 165, 233, 0.03);
-            box-shadow: 0 0 15px rgba(14, 165, 233, 0.1);
-        }
-
-        .upload-icon {
-            width: 24px;
-            height: 24px;
-            color: var(--muted);
-            margin-bottom: 6px;
-            transition: color 0.3s;
-        }
-
-        .dropzone:hover .upload-icon,
-        .dropzone.dragover .upload-icon {
-            color: var(--accent);
-        }
-
-        .dropzone-text {
-            font-size: 0.88rem;
-            color: var(--text);
-            font-weight: 500;
-        }
-
-        .dropzone-text .browse-link {
-            color: var(--accent);
-            text-decoration: underline;
-            font-weight: 600;
-        }
-
-        .dropzone-subtext {
-            font-size: 0.7rem;
-            color: var(--muted);
-            margin-top: 4px;
-        }
-
-        /* File Status Card */
-        .file-status-card {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            background: rgba(14, 165, 233, 0.06);
-            border: 1px solid rgba(14, 165, 233, 0.2);
-            border-radius: 8px;
-            padding: 12px 16px;
-            margin-top: 10px;
-            animation: fadeIn 0.3s ease;
-        }
-
-        .file-info {
-            display: flex;
-            align-items: center;
-            gap: 12px;
-        }
-
-        .file-icon {
-            width: 24px;
-            height: 24px;
-            color: var(--accent);
-        }
-
-        .file-details {
-            display: flex;
-            flex-direction: column;
-            text-align: left;
-        }
-
-        .file-name {
-            font-size: 0.9rem;
-            font-weight: 600;
-            color: var(--text);
-            word-break: break-all;
-        }
-
-        .file-size {
-            font-size: 0.75rem;
-            color: var(--muted);
-            margin-top: 2px;
-        }
-
-        .btn-remove-file {
-            background: transparent;
-            border: none;
-            color: var(--muted);
-            cursor: pointer;
-            padding: 4px;
-            border-radius: 4px;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            transition: all 0.2s;
-        }
-
-        .btn-remove-file:hover {
-            color: var(--error);
-            background: rgba(239, 68, 68, 0.1);
-        }
-
-        /* Path Toggle Link styling */
-        .path-toggle-wrapper {
-            margin-top: 6px;
-            text-align: right;
-        }
-
-        .toggle-link {
-            font-size: 0.78rem;
-            color: var(--muted);
-            text-decoration: none;
-            transition: color 0.2s;
-            font-weight: 500;
-        }
-
-        .toggle-link:hover {
-            color: var(--accent);
-            text-decoration: underline;
-        }
-
-        @keyframes fadeIn {
-            from {
-                opacity: 0;
-                transform: translateY(4px);
-            }
-
-            to {
-                opacity: 1;
-                transform: translateY(0);
-            }
-        }
-
-        /* Advanced Options Collapsible Card */
-        .advanced-card {
-            border: 1px solid var(--card-border);
-            border-radius: 10px;
-            background: rgba(255, 255, 255, 0.015);
-            margin-bottom: 12px;
-            overflow: hidden;
-            transition: all 0.3s ease;
-        }
-
-        .advanced-header {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            padding: 8px 16px;
-            cursor: pointer;
-            user-select: none;
-            background: rgba(255, 255, 255, 0.01);
-            transition: background 0.3s;
-        }
-
-        .advanced-header:hover {
-            background: rgba(255, 255, 255, 0.03);
-        }
-
-        .advanced-title-group {
-            display: flex;
-            align-items: center;
-            gap: 10px;
-        }
-
-        .advanced-title {
-            font-size: 0.82rem;
-            font-weight: 600;
-            text-transform: uppercase;
-            letter-spacing: 0.08em;
-            color: var(--muted);
-        }
-
-        .advanced-chevron {
-            color: var(--muted);
-            opacity: 0.7;
-            transition: transform 0.3s ease;
-            display: flex;
-            align-items: center;
-        }
-
-        .advanced-chevron.open {
-            transform: rotate(180deg);
-        }
-
-        .advanced-content {
-            max-height: 0;
-            opacity: 0;
-            padding: 0 20px;
-            visibility: hidden;
-            transition: max-height 0.4s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.3s ease, padding 0.3s ease;
-        }
-
-        .advanced-content.open {
-            max-height: 400px;
-            opacity: 1;
-            padding: 12px 16px;
-            visibility: visible;
-        }
-
-        .advanced-grid {
-            display: grid;
-            grid-template-columns: 1fr;
-            gap: 20px;
-        }
-
-        @media (min-width: 640px) {
-            .advanced-grid {
-                grid-template-columns: 1fr 1fr;
-            }
-            .advanced-grid .numeric-input-wrapper {
-                display: contents;
-            }
-            .advanced-grid .toggle-label {
-                grid-row: 1;
-            }
-            .advanced-grid .input-container {
-                grid-row: 2;
-            }
-            .advanced-grid .desc-container {
-                grid-row: 3;
-            }
-        }
-
-        .numeric-input-wrapper {
-            display: flex;
-            flex-direction: column;
-            gap: 8px;
-        }
-
-        .input-container {
-            display: flex;
-            align-items: center;
-            height: 40px;
-        }
-
-        .desc-container {
-            font-size: 0.68rem;
-            color: var(--muted);
-            line-height: 1.4;
-            opacity: 0.85;
-        }
-
-        .numeric-input {
-            width: 100%;
-            padding: 10px 14px;
-            background: rgba(255, 255, 255, 0.03);
-            border: 1px solid var(--card-border);
-            border-radius: 8px;
-            color: var(--text);
-            font-family: 'Fira Code', monospace;
-            font-size: 0.9rem;
-            box-sizing: border-box;
-            transition: all 0.3s;
-        }
-
-        .numeric-input:focus {
-            outline: none;
-            border-color: var(--accent);
-            background: rgba(255, 255, 255, 0.05);
-            box-shadow: 0 0 10px rgba(14, 165, 233, 0.2);
-        }
-    </style>
+    <link rel="stylesheet" href="/src/index.css">
 </head>
 
 <body>
 
     <header>
-        <div>
-            <div class="logo"><span>JIT</span> KBC Solver</div>
+        <div class="logo-container" id="logo-container" title="Toggle Fullscreen">
+            <div class="logo"><span>JIT |</span>KBC Solver</div>
             <div class="logo-subtitle">Julia Engine | Kemeny-based Centrality Solver</div>
         </div>
         <a href="https://julialang.org/" target="_blank" rel="noopener noreferrer" class="julia-logo-link"
@@ -916,6 +42,124 @@
             </svg>
         </a>
     </header>
+
+    <!-- Side Actions Panel -->
+    <div class="side-actions">
+        <button class="faq-btn-new" id="faq-btn" title="What is KBC?" aria-label="About Kemeny-Based Centrality">
+            <span>KBC</span>
+            <span class="bg-question">?</span>
+        </button>
+        <button class="faq-btn-new" id="file-guide-btn" title="Supported Files & Data Guide"
+            aria-label="Supported Files & Data Guide">
+            <span>FILE</span>
+            <span class="bg-question" style="font-size: 2.2rem; transform: translate(-50%, -46%);">i</span>
+        </button>
+        <button class="folder-btn" id="open-outputs-btn" title="Open Outputs Folder" aria-label="Open outputs folder">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                stroke-linecap="round" stroke-linejoin="round">
+                <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
+            </svg>
+        </button>
+    </div>
+
+    <!-- FAQ Popover -->
+    <div class="faq-popover" id="faq-popover" role="dialog" aria-modal="true"
+        aria-label="About Kemeny-Based Centrality">
+        <div class="faq-popover-title">About Kemeny-Based Centrality</div>
+        <p> <strong>The Kemeny-Based Centrality (KBC) </strong> measures the critical importance of individual network
+            components to quantify the system’s overall redundancy.
+        </p>
+        <p>
+            It runs iterative “what-if” scenarios, simulating the removal of each component to measure how well the
+            system compensates this loss. Through quantifying this impact, KBC highlights “weak ties”, such as global
+            and local bridges, as well, as other low-redundancy elements, that would significantly disrupt system
+            connectivity & integrity if severed. <strong>It is useful to understand structural vulnerabilities and can
+                be
+                applied to different kinds of networks – although designed for urban systems </strong>.
+        </p>
+        <p>
+            To calculate this component-specific score, KBC relies on the <strong> Kemeny constant K(P) </strong>, a
+            global measure of network connectivity and routing efficiency. In a random walk (Markov chain), K(P) is the
+            average "first-passage time" – the expected number of steps to travel from any starting node to a randomly
+            drawn destination. Crucially, this average travel time is mathematically identical regardless of your
+            starting point. <strong> A lower K(P) indicates a highly connected (redundant) network, while a higher value
+                points
+                to low redundancy, where a loss connectivity means a longer random walk</strong>.
+        </p>
+        <p>
+            To make these computationally intensive metrics tractable, even on large networks (such as urban systems),
+            the calculation relies on a sparse Cholesky factorization of the regularised graph Laplacian, computing
+            edge-removal scenarios in parallel
+            through Sherman-Morrison-Woodbury updates.
+        </p>
+        <p style="margin-bottom: 6px;">
+            For an in-depth mathematical overview, please refer to the original article. The MATLAB codebase can also be
+            consulted below:
+        </p>
+        <div style="display: flex; flex-direction: column; gap: 8px; margin-top: 0;">
+            <a href="https://doi.org/10.1137/22M1486728" target="_blank" rel="noopener noreferrer" class="faq-pub-link"
+                id="faq-pub-link">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                    stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+                    <polyline points="15 3 21 3 21 9" />
+                    <line x1="10" y1="14" x2="21" y2="3" />
+                </svg>
+                Altafini et al. (2023) — SIAM Journal on Matrix Analysis and Applications
+            </a>
+            <a href="https://github.com/numpi/kementrality" target="_blank" rel="noopener noreferrer"
+                class="faq-pub-link" id="faq-matlab-link"
+                style="background: rgba(255, 255, 255, 0.03); border-color: var(--card-border); color: var(--text);">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                    stroke-linecap="round" stroke-linejoin="round">
+                    <path
+                        d="M9 19c-5 1.5-5-2.5-7-3m14 6v-3.87a3.37 3.37 0 0 0-.94-2.61c3.14-.35 6.44-1.54 6.44-7A5.44 5.44 0 0 0 20 4.77 5.07 5.07 0 0 0 19.91 1S18.73.65 16 2.48a13.38 13.38 0 0 0-7 0C6.27.65 5.09 1 5.09 1A5.07 5.07 0 0 0 5 4.77a5.44 5.44 0 0 0-1.5 3.78c0 5.42 3.3 6.61 6.44 7A3.37 3.37 0 0 0 9 18.13V22" />
+                </svg>
+                numpi/kementrality — Reference MATLAB Code
+            </a>
+        </div>
+    </div>
+
+    <!-- File Guide Popover -->
+    <div class="file-guide-popover" id="file-guide-popover" role="dialog" aria-modal="true"
+        aria-label="Supported Formats & Data Guide">
+        <div class="faq-popover-title">Input Data & Formats Guide</div>
+        <p>
+            <strong>Supported Formats:</strong> The solver natively handles different types of spatial files: QGIS
+            GeoPackages
+            (<code>.gpkg</code>), GeoJSON (<code>.geojson</code>), GeoParquet/Parquet (<code>.parquet</code>), as well
+            as standard tabular <code>.csv</code> files for other types of network. Geoparquets are the prefered file as
+            they are smaller and more efficient.
+        </p>
+        <p>
+            <strong>Spatial Preparation:</strong> For spatial files (GPKG, GeoJSON, Parquet), networks should be
+            stored as <strong>LineString</strong> features. Dual Graphs (street segments) are prefered, but the solver
+            also handles primal graphs.
+            The solver automatically extracts pair-coordinates (<code>x1, y1, x2, y2</code>) from the geometry's start
+            and end points — no manual coordinates columns are
+            required!
+        </p>
+        <p>
+            <strong>Tabular (CSV) Format:</strong> Tabular CSV files must explicitly specify the coordinates of the
+            endpoints for each segment. The columns must include:
+        </p>
+        <ul
+            style="padding-left: 20px; margin-top: -6px; margin-bottom: 12px; list-style-type: disc; display: flex; flex-direction: column; gap: 4px;">
+            <li><code>x1, y1</code>: Coordinates of the start junction.</li>
+            <li><code>x2, y2</code>: Coordinates of the end junction.</li>
+            <li><code>fid | seg_id</code>: (Optional) Unique integer identifier.</li>
+            <li><code>length</code>: (Optional) Segment length. If not provided, it is calculated automatically.</li>
+        </ul>
+        <p>
+            <strong>Example CSV Structure:</strong>
+        </p>
+        <pre
+            style="background: rgba(0,0,0,0.3); border: 1px solid var(--card-border); border-radius: 6px; padding: 10px; font-family: 'Fira Code', monospace; font-size: 0.65rem; color: var(--accent); margin: 0 0 14px 0; overflow-x: auto;">x1,y1,x2,y2,seg_id,length
+0,1,0,-1,1,2.0
+0,1,1,0,2,1.414
+0,-1,1,0,3,1.414
+1,0,2,0,4,1.0</pre>
+    </div>
 
     <div class="container">
         <div class="glass-panel">
@@ -943,37 +187,20 @@
                                 class="browse-link">browse</span></span>
                         <span class="dropzone-subtext">Supports GPKG, GeoJSON, Parquet, and CSV</span>
                         <input type="file" id="file_picker" style="display: none;"
-                            accept=".gpkg,.geojson,.geoparquet,.parquet,.csv">
+                            accept=".gpkg,.geojson,.geoparquet,.parquet,.csv" multiple>
                     </div>
 
                     <!-- File Selected Status -->
-                    <div id="file_status" style="display: none;" class="file-status-card">
-                        <div class="file-info">
-                            <svg class="file-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
-                                stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
-                                <polyline points="14 2 14 8 20 8"></polyline>
-                                <line x1="16" y1="13" x2="8" y2="13"></line>
-                                <line x1="16" y1="17" x2="8" y2="17"></line>
-                            </svg>
-                            <div class="file-details">
-                                <span id="selected_file_name" class="file-name">filename.gpkg</span>
-                                <span id="selected_file_size" class="file-size">1.2 MB</span>
-                            </div>
+                    <div id="file_status" style="display: none; flex-direction: column; gap: 8px; width: 100%;">
+                        <div id="file_list_container"
+                            style="max-height: 180px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding-right: 4px; width: 100%;">
+                            <!-- Dynamically populated file list -->
                         </div>
-                        <button type="button" id="remove_file_btn" class="btn-remove-file">
-                            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
-                                stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
-                                style="width: 16px; height: 16px;">
-                                <line x1="18" y1="6" x2="6" y2="18"></line>
-                                <line x1="6" y1="6" x2="18" y2="18"></line>
-                            </svg>
-                        </button>
                     </div>
 
                     <!-- Path Toggle Link -->
                     <div class="path-toggle-wrapper">
-                        <a href="#" id="toggle_path_mode" class="toggle-link">Or specify absolute local file path</a>
+                        <a href="#" id="toggle_path_mode" class="toggle-link">Or type a local file path</a>
                     </div>
 
                     <!-- Text Path Input (Hidden by default) -->
@@ -988,7 +215,7 @@
 
                 <!-- Advanced Options Collapsible Card -->
                 <div class="advanced-card" id="advanced-card">
-                    <div class="advanced-header" onclick="toggleAdvancedOptions()">
+                    <div class="advanced-header" id="advanced-header">
                         <div class="advanced-title-group">
                             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                                 stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
@@ -1009,49 +236,92 @@
                     </div>
                     <div class="advanced-content" id="advanced-content">
                         <div class="advanced-grid">
-                            <!-- Graph Compression Mode -->
-                            <div class="numeric-input-wrapper">
-                                <div class="toggle-label" style="display: flex; justify-content: space-between; align-items: baseline;">
-                                    <div>
-                                        <span class="toggle-title">Graph Compression</span>
-                                    </div>
-                                </div>
-                                <div class="input-container" style="justify-content: center;">
-                                    <div class="radio-toggles">
-                                        <input type="radio" id="reduced-true" name="use_reduction" value="true">
-                                        <label for="reduced-true">Compressed</label>
-                                        <input type="radio" id="reduced-false" name="use_reduction" value="false" checked>
-                                        <label for="reduced-false">Uncompressed</label>
-                                    </div>
-                                </div>
-                                <div class="desc-container">
-                                    Algorithmically contracts consecutive non-intersecting road segments (nodes of
-                                    degree 2) before constructing the adjacency matrix, resulting in significantly
-                                    faster computation times on large networks. Default: Uncompressed | Pairity with
-                                    Altafini et al, 2023 | MATLAB measure, calculates KBC values for each
-                                    segment. Recommended: Compressed | Aggregates KBC values for uninterrupted paths.
-                                </div>
-                            </div>
                             <!-- Regularization Factor -->
                             <div class="numeric-input-wrapper">
                                 <div class="toggle-label"
-                                    style="display: flex; justify-content: space-between; align-items: baseline;">
-                                    <div>
-                                        <span class="toggle-title">Regularization Factor</span>
-                                    </div>
+                                    style="display: flex; align-items: center; justify-content: flex-start; gap: 8px;">
+                                    <span class="toggle-title">Regularization Factor</span>
                                     <span id="reg_factor_display"
                                         style="font-family: 'Fira Code', monospace; font-size: 0.95rem; font-weight: 700; color: var(--accent);">1e-8</span>
                                 </div>
                                 <div class="input-container">
-                                    <input type="range" id="reg_factor_slider" name="reg_factor_slider" min="-20" max="-1"
-                                        value="-8" step="1"
+                                    <input type="range" id="reg_factor_slider" name="reg_factor_slider" min="-20"
+                                        max="-1" value="-8" step="1"
                                         style="width: 100%; accent-color: var(--accent); cursor: pointer; height: 6px; background: rgba(255,255,255,0.1); border-radius: 3px; outline: none;">
                                 </div>
                                 <div class="desc-container">
-                                    Adds a small shift value (λ = 10^x | 1e-x) to the diagonal of the Laplacian. This
-                                    bridges disconnected components and guarantees numerical stability during the sparse
-                                    Cholesky factorization, and avoids Kemeny values to mathematically explode. Default
-                                    value is set at 1e-8, Recommended value is 1e-5.
+                                    Adds a small shift value (λ = 10^x | 1e-x) to the diagonal of the Laplacian.
+                                    <br>
+                                    Large graphs tend to mathematically explode the K(P) scores in cut-edges (removed
+                                    elements that create two graph components) towards infinity.
+                                    The regularization factor acts as a mathematical cap, that upon the detection of
+                                    K(P) scores over a threshold, scales down these values.
+                                    It also improves the numerical stability during Cholesky Factorization, reducing
+                                    matrices condition number.
+                                    <p>
+                                        <b>Default value |</b> 1e-8, pairity with Altafini et al, 2023 & MATLAB code.
+                                        <br><b>Recommended value |</b> 1e-5.
+                                </div>
+                            </div>
+
+                            <div class="grid-divider divider-1"></div>
+
+                            <!-- Min-Max Normalization -->
+                            <div class="numeric-input-wrapper">
+                                <div class="toggle-label"
+                                    style="display: flex; justify-content: flex-start; align-items: center;">
+                                    <span class="toggle-title">Min-Max Normalization</span>
+                                </div>
+                                <div class="input-container" style="justify-content: center;">
+                                    <div class="radio-toggles">
+                                        <input type="radio" id="normalize-true" name="normalize" value="true">
+                                        <label for="normalize-true">On</label>
+                                        <input type="radio" id="normalize-false" name="normalize" value="false" checked>
+                                        <label for="normalize-false">Off</label>
+                                    </div>
+                                </div>
+                                <div class="desc-container">
+                                    Rescales and normalises the calculated Kemeny-Based Centrality (KBC) variants to lie
+                                    strictly
+                                    between 0 and 1.
+                                    <br>If enabled, adds the new columns <span style="white-space: nowrap;"><code
+                                            style="font-family: 'Fira Code', monospace; font-size: 0.65rem; color: var(--accent);">KBC_minmax</code>
+                                        and <code
+                                            style="font-family: 'Fira Code', monospace; font-size: 0.65rem; color: var(--accent);">KBC_log_minmax</code></span>
+                                    to the exported output dataset.
+                                    <p><b>Default |</b> Off.
+                                </div>
+                            </div>
+
+                            <div class="grid-divider divider-2"></div>
+
+                            <!-- Graph Reduction Mode -->
+                            <div class="numeric-input-wrapper">
+                                <div class="toggle-label"
+                                    style="display: flex; justify-content: flex-start; align-items: center;">
+                                    <span class="toggle-title">Graph Reduction</span>
+                                </div>
+                                <div class="input-container" style="justify-content: center;">
+                                    <div class="radio-toggles">
+                                        <input type="radio" id="reduced-true" name="use_reduction" value="true">
+                                        <label for="reduced-true">Reduced</label>
+                                        <input type="radio" id="reduced-false" name="use_reduction" value="false"
+                                            checked>
+                                        <label for="reduced-false">Unreduced</label>
+                                    </div>
+                                </div>
+                                <div class="desc-container">
+                                    Algorithmically contracts consecutive non-intersecting graph components (Degree-2
+                                    Components) before constructing the adjacency matrix, resulting in significantly
+                                    faster computation times on large networks. It is mainly required for Angular
+                                    Segmented or other kinds of segmented graphs.
+                                    <p>
+                                        <b>Unreduced</b> | Calculates KBC values for each network component / road
+                                        segment.| Pairity with Altafini et al, 2023 & MATLAB code.
+                                        <br>
+                                        <b>Reducedd</b> | Aggregates KBC values in Degree-2 Components, scoring Kemeny
+                                        for the whole path. | Optimizes KBC in Angular Segment maps. Corrects
+                                        geometrical/digitising errors.
                                 </div>
                             </div>
                         </div>
@@ -1082,7 +352,7 @@
         </div>
 
         <!-- Static Progress Row -->
-        <div class="progress-row" onclick="toggleLog()">
+        <div class="progress-row" id="progress-row">
             <!-- Toggle indicator -->
             <div class="chevron" id="drawer-chevron">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -1122,365 +392,18 @@
 
             <!-- Controls panel button -->
             <div onclick="event.stopPropagation()">
-                <button class="controls-btn" id="ctrl-btn" disabled onclick="resetDrawer()">Cancel</button>
+                <button class="controls-btn" id="ctrl-btn" disabled>Cancel</button>
             </div>
         </div>
     </div>
 
-    <!-- Frontend Interactive Javascript Logic -->
-    <script>
-        let logOpen = false;
-        let sseSource = null;
-        let currentStatus = "idle";
-
-
-
-        function toggleLog() {
-            logOpen = !logOpen;
-            const term = document.getElementById("terminal-drawer");
-            const chevron = document.getElementById("chevron"); // fallback to selector if chevron ID mismatch
-            const targetChevron = chevron || document.getElementById("drawer-chevron");
-
-            if (logOpen) {
-                term.classList.add("open");
-                if (targetChevron) targetChevron.classList.add("open");
-            } else {
-                term.classList.remove("open");
-                if (targetChevron) targetChevron.classList.remove("open");
-            }
-        }
-
-        let advancedOpen = false;
-        function toggleAdvancedOptions() {
-            advancedOpen = !advancedOpen;
-            const content = document.getElementById("advanced-content");
-            const chevron = document.getElementById("advanced-chevron");
-            const card = document.getElementById("advanced-card");
-            if (advancedOpen) {
-                content.classList.add("open");
-                chevron.classList.add("open");
-                card.style.background = "rgba(255, 255, 255, 0.03)";
-            } else {
-                content.classList.remove("open");
-                chevron.classList.remove("open");
-                card.style.background = "rgba(255, 255, 255, 0.015)";
-            }
-        }
-
-        // Sync slider movement with text display
-        const regSlider = document.getElementById("reg_factor_slider");
-        const regDisplay = document.getElementById("reg_factor_display");
-        if (regSlider && regDisplay) {
-            regSlider.addEventListener("input", function () {
-                regDisplay.textContent = `1e${this.value}`;
-            });
-        }
-
-        // Drag & Drop / File Picker logic
-        const dropzone = document.getElementById("dropzone");
-        const filePicker = document.getElementById("file_picker");
-        const fileStatus = document.getElementById("file_status");
-        const selectedFileName = document.getElementById("selected_file_name");
-        const selectedFileSize = document.getElementById("selected_file_size");
-        const removeFileBtn = document.getElementById("remove_file_btn");
-        const togglePathMode = document.getElementById("toggle_path_mode");
-        const pathInputGroup = document.getElementById("path_input_group");
-        const inputFilePath = document.getElementById("input_file_path");
-
-        let selectedFile = null;
-        let isPathMode = false;
-
-        // Click on dropzone to browse
-        dropzone.addEventListener("click", () => {
-            filePicker.click();
-        });
-
-        // File selected via picker
-        filePicker.addEventListener("change", (e) => {
-            if (e.target.files.length > 0) {
-                handleFileSelection(e.target.files[0]);
-            }
-        });
-
-        // Drag & Drop events
-        ["dragenter", "dragover"].forEach(eventName => {
-            dropzone.addEventListener(eventName, (e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                dropzone.classList.add("dragover");
-            }, false);
-        });
-
-        ["dragleave", "drop"].forEach(eventName => {
-            dropzone.addEventListener(eventName, (e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                dropzone.classList.remove("dragover");
-            }, false);
-        });
-
-        dropzone.addEventListener("drop", (e) => {
-            const dt = e.dataTransfer;
-            const files = dt.files;
-            if (files.length > 0) {
-                handleFileSelection(files[0]);
-            }
-        });
-
-        function handleFileSelection(file) {
-            selectedFile = file;
-            selectedFileName.textContent = file.name;
-
-            // Format file size
-            let sizeStr = "";
-            if (file.size < 1024 * 1024) {
-                sizeStr = (file.size / 1024).toFixed(1) + " KB";
-            } else {
-                sizeStr = (file.size / (1024 * 1024)).toFixed(1) + " MB";
-            }
-            selectedFileSize.textContent = sizeStr;
-
-            // Show status card, hide dropzone
-            dropzone.style.display = "none";
-            fileStatus.style.display = "flex";
-        }
-
-        // Remove selected file
-        removeFileBtn.addEventListener("click", (e) => {
-            e.stopPropagation();
-            selectedFile = null;
-            filePicker.value = "";
-            fileStatus.style.display = "none";
-            dropzone.style.display = "flex";
-        });
-
-        // Toggle path mode
-        togglePathMode.addEventListener("click", (e) => {
-            e.preventDefault();
-            isPathMode = !isPathMode;
-            if (isPathMode) {
-                dropzone.style.display = "none";
-                fileStatus.style.display = "none";
-                pathInputGroup.style.display = "block";
-                togglePathMode.textContent = "Or drag & drop/browse spatial file";
-            } else {
-                pathInputGroup.style.display = "none";
-                togglePathMode.textContent = "Or specify absolute local file path";
-                if (selectedFile) {
-                    fileStatus.style.display = "flex";
-                } else {
-                    dropzone.style.display = "flex";
-                }
-            }
-        });
-
-        // Send pipeline execution request
-        document.getElementById("solve-form").addEventListener("submit", function (e) {
-            e.preventDefault();
-
-            const useReduction = document.getElementById("reduced-true").checked;
-            const regExponent = parseInt(document.getElementById("reg_factor_slider").value) || -5;
-            const regFactor = Math.pow(10, regExponent);
-            let requestPromise;
-
-            if (isPathMode) {
-                const pathVal = inputFilePath.value.trim();
-                if (!pathVal) {
-                    alert("Please provide a valid absolute file path.");
-                    return;
-                }
-                const params = {
-                    input_file: pathVal,
-                    use_reduction: useReduction,
-                    reg: regFactor
-                };
-
-                requestPromise = fetch("/run", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify(params)
-                });
-            } else {
-                if (!selectedFile) {
-                    alert("Please select or drop a spatial file first.");
-                    return;
-                }
-
-                const formData = new FormData();
-                formData.append("file", selectedFile);
-                formData.append("use_reduction", useReduction);
-                formData.append("reg", regFactor);
-
-                requestPromise = fetch("/run", {
-                    method: "POST",
-                    body: formData
-                });
-            }
-
-            document.getElementById("submit-btn").disabled = true;
-            document.getElementById("terminal-logs").innerHTML = `<div style="color: var(--muted); font-style: italic;">&gt; Initializing background processes...</div>`;
-
-            // Expand terminal immediately on submit
-            if (!logOpen) toggleLog();
-
-            requestPromise
-                .then(res => {
-                    if (!res.ok) {
-                        return res.json().then(d => { throw new Error(d.error || "Execution failed") });
-                    }
-                    return res.json();
-                })
-                .then(data => {
-                    startLogsStream();
-                })
-                .catch(err => {
-                    alert("Error starting pipeline: " + err.message);
-                    document.getElementById("submit-btn").disabled = false;
-                });
-        });
-
-        // SSE Streaming logic
-        function startLogsStream() {
-            if (sseSource) sseSource.close();
-
-            sseSource = new EventSource("/stream_logs");
-            const logsContainer = document.getElementById("terminal-logs");
-            const barFill = document.getElementById("bar-fill");
-            const icoIcon = document.getElementById("ico-icon");
-            const statusLabel = document.getElementById("status-label");
-            const pctVal = document.getElementById("pct-val");
-            const subLabelVal = document.getElementById("sublabel-val");
-            const ctrlBtn = document.getElementById("ctrl-btn");
-
-            currentStatus = "running";
-            statusLabel.textContent = "RUNNING";
-            icoIcon.classList.add("running");
-            barFill.className = "progress-bar-fill running";
-            ctrlBtn.textContent = "Cancel";
-            ctrlBtn.disabled = false;
-            ctrlBtn.className = "controls-btn";
-
-            let currentPhase = "";
-
-            sseSource.onmessage = function (e) {
-                const data = JSON.parse(e.data);
-
-                // Update Progress Drawer metadata
-                pctVal.textContent = data.progress.toFixed(1) + "%";
-                barFill.style.width = data.progress + "%";
-                statusLabel.textContent = data.progressLabel.toUpperCase();
-                subLabelVal.textContent = data.progressSubLabel;
-
-                const labelColorMap = {
-                    "idle": "var(--muted)",
-                    "running": "var(--accent)",
-                    "ingestion": "var(--accent)",
-                    "preparation": "var(--accent)",
-                    "kbc solve": "var(--accent)",
-                    "export": "var(--accent)",
-                    "done": "var(--done)",
-                    "error": "var(--error)"
-                };
-
-                const col = labelColorMap[data.progressLabel.toLowerCase()] || "var(--accent)";
-                pctVal.style.color = col;
-
-                // If log line is present, render it
-                if (data.type === "log" && data.line) {
-                    const l = data.line;
-
-                    // Render Phase headers
-                    if (l.isNewPhase) {
-                        const phaseDiv = document.createElement("div");
-                        phaseDiv.className = "log-phase-header";
-                        phaseDiv.textContent = l.phase;
-                        logsContainer.appendChild(phaseDiv);
-                        currentPhase = l.phase;
-                    }
-
-                    const lineDiv = document.createElement("div");
-                    lineDiv.className = "log-line";
-
-                    if (l.isTick) {
-                        lineDiv.innerHTML = `
-                            <span class="log-ts">${l.ts}</span>
-                            <span class="log-text tick">${l.text}</span>
-                        `;
-                    } else {
-                        lineDiv.innerHTML = `
-                            <span class="log-ts">${l.ts}</span>
-                            <span class="log-level ${l.level}">${l.level}</span>
-                            <span class="log-text" style="color: ${l.level === 'ERROR' ? 'var(--error)' : 'inherit'}">${l.text}</span>
-                        `;
-                    }
-
-                    logsContainer.appendChild(lineDiv);
-                    logsContainer.scrollTop = logsContainer.scrollHeight;
-                }
-
-                // Handle finalization states
-                if (data.status === "done") {
-                    currentStatus = "done";
-                    sseSource.close();
-                    icoIcon.classList.remove("running");
-                    barFill.className = "progress-bar-fill done";
-                    document.getElementById("submit-btn").disabled = false;
-
-                    ctrlBtn.textContent = "CLOSE";
-                    ctrlBtn.className = "controls-btn done";
-                    ctrlBtn.onclick = resetDrawer;
-                } else if (data.status === "error") {
-                    currentStatus = "error";
-                    sseSource.close();
-                    icoIcon.classList.remove("running");
-                    barFill.className = "progress-bar-fill error";
-                    document.getElementById("submit-btn").disabled = false;
-
-                    ctrlBtn.textContent = "CLOSE";
-                    ctrlBtn.className = "controls-btn";
-                    ctrlBtn.onclick = resetDrawer;
-                }
-            };
-
-            sseSource.onerror = function () {
-                sseSource.close();
-            };
-        }
-
-        function resetDrawer() {
-            fetch("/reset", { method: "POST" })
-                .then(res => res.json())
-                .then(data => {
-                    const logsContainer = document.getElementById("terminal-logs");
-                    const barFill = document.getElementById("bar-fill");
-                    const icoIcon = document.getElementById("ico-icon");
-                    const statusLabel = document.getElementById("status-label");
-                    const pctVal = document.getElementById("pct-val");
-                    const subLabelVal = document.getElementById("sublabel-val");
-                    const ctrlBtn = document.getElementById("ctrl-btn");
-
-                    currentStatus = "idle";
-                    statusLabel.textContent = "IDLE";
-                    icoIcon.classList.remove("running");
-                    barFill.style.width = "0%";
-                    barFill.className = "progress-bar-fill";
-                    pctVal.textContent = "0.0%";
-                    pctVal.style.color = "var(--muted)";
-                    subLabelVal.textContent = "Waiting for run...";
-                    logsContainer.innerHTML = `<div style="color: var(--muted); font-style: italic; opacity: 0.5;">&gt; Waiting for engine initialization...</div>`;
-
-                    ctrlBtn.textContent = "Cancel";
-                    ctrlBtn.disabled = true;
-                    ctrlBtn.className = "controls-btn";
-                    ctrlBtn.onclick = null;
-
-                    if (logOpen) toggleLog();
-                });
-        }
-
-
-
-    </script>
+    <!-- Frontend Interactive Javascript Logic modules -->
+    <script type="module" src="/src/state.js"></script>
+    <script type="module" src="/src/faqPopover.js"></script>
+    <script type="module" src="/src/drawerUI.js"></script>
+    <script type="module" src="/src/fileHandler.js"></script>
+    <script type="module" src="/src/sseStream.js"></script>
+    <script type="module" src="/src/formHandler.js"></script>
 </body>
 
 </html>

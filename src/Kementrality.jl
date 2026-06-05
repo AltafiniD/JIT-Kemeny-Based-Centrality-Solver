@@ -11,6 +11,9 @@ import .NetworkReduction: reduce_graph
 
 export compute_kbc
 
+# Helper: emit a tagged log line to stdout immediately (real-time streaming)
+_jlog(tag::String, msg::String) = (println(stdout, "$(tag) ▶ $(msg)"); flush(stdout))
+
 """
     compute_kbc(primal_meta::DataFrame; use_reduction::Bool = true, reg::Float64 = 1e-5) -> DataFrame
 
@@ -30,10 +33,10 @@ function compute_kbc(primal_meta::DataFrame; use_reduction::Bool = true, reg::Fl
 
     # Build GR and mapback based on reduction flag
     if use_reduction
-        @info "Kementrality ▶ Running with degree-2 vertex reduction..."
+        _jlog("Kementrality", "Running with degree-2 vertex reduction...")
         GR, mapback, w_reduced = reduce_graph(primal_meta, weights)
     else
-        @info "Kementrality ▶ Running without reduction (uncompressed graph)..."
+        _jlog("Kementrality", "Running without reduction (uncompressed graph)...")
         GR = SimpleGraph(n_nodes)
         for i in 1:n_segs
             add_edge!(GR, node_us[i], node_vs[i])
@@ -68,7 +71,7 @@ function compute_kbc(primal_meta::DataFrame; use_reduction::Bool = true, reg::Fl
         w_gr = Float64[A[src(e), dst(e)] for e in edges(GR)]
     end
 
-    @info "Kementrality ▶ Solving on entire graph ($(n_nodes_gr) nodes, $(m_gr) edges)..."
+    _jlog("Kementrality", "Solving on entire graph ($(n_nodes_gr) nodes, $(m_gr) edges)...")
     centrality = _solve_filtered_cholesky(A, w_gr, GR, reg)
 
     # Map back to original segments
@@ -117,7 +120,9 @@ function _solve_filtered_cholesky(A::SparseMatrixCSC{Float64,Int}, w_reduced::Ve
     T = spdiagm(0 => d .* (1.0 + reg)) - A
     
     # Sparse Cholesky factorization (Symmetric)
+    _jlog("Kementrality", "Running Cholesky factorisation on $(n)×$(n) matrix...")
     F = cholesky(Symmetric(T))
+    _jlog("Kementrality", "Cholesky factorised. Solving $(m) edges on $(Threads.nthreads()) thread(s)...")
     
     td = F \ d
     dtd = sum(d .* td)
@@ -127,12 +132,10 @@ function _solve_filtered_cholesky(A::SparseMatrixCSC{Float64,Int}, w_reduced::Ve
     centrality = zeros(Float64, m)
     edges_arr = collect(edges(GR))
 
-    # Atomic progress tracking — fires exactly once per 10% band
-    report_step      = max(1, m ÷ 10)
+    # Atomic progress tracking — fires exactly once per 1% band
+    report_step      = max(1, m ÷ 100)
     edges_completed  = Threads.Atomic{Int}(0)
     last_reported    = Threads.Atomic{Int}(0)
-
-    @info "Kementrality ▶ Cholesky factorised. Solving $(m) edges on $(Threads.nthreads()) threads (allocation-efficient, thread-safe)..."
 
     Threads.@threads for k in 1:m
         e = edges_arr[k]
@@ -155,12 +158,14 @@ function _solve_filtered_cholesky(A::SparseMatrixCSC{Float64,Int}, w_reduced::Ve
         # Compute x-dependent elements without allocating the entire x vector
         factor = dw / sdtd
         
+        # Compute x-dependent elements without allocating the entire x vector
         beta_sum = 0.0
         for i in 1:n
             x_i = w_vec[i] - factor * td[i]
             beta_sum += x_i^2 * d[i]
         end
-        beta = Aij * beta_sum
+        cache_term = beta_sum
+        beta = Aij * cache_term
         
         x_u = w_vec[u] - factor * td[u]
         x_v = w_vec[v] - factor * td[v]
@@ -173,18 +178,19 @@ function _solve_filtered_cholesky(A::SparseMatrixCSC{Float64,Int}, w_reduced::Ve
         
         centrality[k] = ce
 
-        # Progress: advance atomic counter, emit log at each new 10% band
+        # Progress: advance atomic counter, emit log at each new 1% band
         count = Threads.atomic_add!(edges_completed, 1) + 1
         band  = count ÷ report_step
         prev  = Threads.atomic_add!(last_reported, 0)
-        if band > prev && band <= 10
+        if band > prev && band <= 100
             if Threads.atomic_cas!(last_reported, prev, band) == prev
-                pct = min(band * 10, 100)
-                @info "Kementrality ▶   ▶ Solver $(pct)% complete ($(count) / $(m) edges)"
+                pct = min(band, 100)
+                _jlog("Kementrality", "  ▶ Solver $(pct)% complete ($(count) / $(m) edges)")
             end
         end
     end
     
+    _jlog("Kementrality", "Solver complete. All $(m) edges processed.")
     return centrality
 end
 

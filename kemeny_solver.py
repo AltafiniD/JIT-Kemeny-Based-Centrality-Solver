@@ -15,6 +15,7 @@ import sys
 import math
 import argparse
 import subprocess
+import threading
 import time
 import tempfile
 import shutil
@@ -32,7 +33,7 @@ except ImportError:
 # ---------------------------------------------------------------------------
 # Core Spatial Ingestion and Preparation Pipeline
 # ---------------------------------------------------------------------------
-def run_kbc_pipeline(input_path, output_path, use_reduction=True, reg=1e-8, log_callback=None):
+def run_kbc_pipeline(input_path, output_path, use_reduction=True, reg=1e-8, normalize=False, log_callback=None):
     temp_dir = tempfile.mkdtemp()
     temp_in = os.path.join(temp_dir, "temp_in.csv")
     temp_out = os.path.join(temp_dir, "temp_out.csv")
@@ -190,7 +191,13 @@ def run_kbc_pipeline(input_path, output_path, use_reduction=True, reg=1e-8, log_
         julia_dir = os.path.dirname(os.path.realpath(__file__))
         julia_script = os.path.join(julia_dir, "Solve_KBC.jl")
         
-        cmd = ["julia", "--project=" + julia_dir, julia_script, temp_in, temp_out]
+        cmd = [
+            "julia",
+            "--project=" + julia_dir,
+            "--color=no",     # Suppress ANSI escape codes from corrupting the pipe
+            julia_script,
+            temp_in, temp_out
+        ]
         if use_reduction:
             cmd.append("--reduction")
         else:
@@ -198,62 +205,133 @@ def run_kbc_pipeline(input_path, output_path, use_reduction=True, reg=1e-8, log_
         cmd.extend(["--reg", str(reg)])
 
         push_progress(28.0, label="KBC Solve", sub_label="Booting Julia engine...")
+        log("Julia engine starting (JIT compilation may take 30-60s — this is normal)...",
+            phase="KBC Solve", is_new_phase=False)
 
-        # Execute Julia subprocess, capturing stdout line-by-line
-        process = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", bufsize=1, cwd=julia_dir)
+        # Execute Julia subprocess, capturing stdout+stderr in a single merged pipe.
+        # All Julia log output is now via println(stdout,...)+flush, so this captures everything.
+        process = subprocess.Popen(
+            cmd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,   # Merge stderr into stdout stream
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            bufsize=1,
+            cwd=julia_dir
+        )
 
         import re
-        _solver_started = False
-        _reduction_done = False
+        _got_first_line   = False   # True once Julia writes its first stdout line
+        _reduction_done   = False
 
-        while True:
-            line = process.stdout.readline()
-            if not line:
-                break
+        # ---- Heartbeat thread: emit periodic "still loading" ticks during JIT silence ----
+        # Julia's JIT / package precompilation can take 30-60 seconds with zero stdout output.
+        # This thread keeps the progress drawer alive with reassuring messages.
+        _heartbeat_stop = threading.Event()
+        _heartbeat_ticks = [0]  # mutable container so the closure can mutate it
 
-            clean_line = line.strip()
-            if not clean_line:
-                continue
+        def _heartbeat_worker():
+            dots = [".", "..", "...", "...."]
+            while not _heartbeat_stop.is_set():
+                if not _got_first_line:
+                    tick_idx = _heartbeat_ticks[0] % len(dots)
+                    _heartbeat_ticks[0] += 1
+                    # Update progress bar sublabel with dots to show activity, avoiding log pollution
+                    push_progress(28.0 + min(_heartbeat_ticks[0] * 0.3, 5.0),
+                                  label="KBC Solve",
+                                  sub_label=f"JIT compiling packages{dots[tick_idx]}")
+                _heartbeat_stop.wait(timeout=4.0)  # Emit every 4 seconds
 
-            is_error = "Error" in clean_line or "SystemError" in clean_line
+        if log_callback:
+            _hb_thread = threading.Thread(target=_heartbeat_worker, daemon=True)
+            _hb_thread.start()
+        else:
+            _hb_thread = None
 
-            # ---- Classify every Julia log line for phase/progress updates ----
-            is_julia_info = any(tag in clean_line for tag in (
-                "Kementrality ▶", "NetworkReduction ▶", "Preparation ▶",
-                "Export ▶", "GraphBuilder ▶", "KBC Solver ▶", "Ingestion ▶",
-                "Solve ▶"
-            ))
+        try:
+            while True:
+                line = process.stdout.readline()
+                if not line:
+                    break
 
-            # Advance progress bar based on recognised milestones
-            if "Preparation ▶ Building primal graph" in clean_line:
-                push_progress(30.0, label="KBC Solve", sub_label="Building primal graph...")
-            elif "uv-based primal" in clean_line or "falling back to coordinate" in clean_line:
-                push_progress(33.0, label="KBC Solve", sub_label="Mapping junction nodes...")
-            elif "Running with degree-2" in clean_line or "Running without reduction" in clean_line:
-                push_progress(35.0, label="KBC Solve", sub_label="Graph compression...")
-                _solver_started = True
-            elif "NetworkReduction ▶" in clean_line and not _reduction_done:
-                push_progress(38.0, label="KBC Solve", sub_label="Graph reduced.")
-                _reduction_done = True
-            elif "Cholesky factorised" in clean_line:
-                push_progress(40.0, label="KBC Solve", sub_label="Cholesky factorised. Solving...")
-            elif "complete" in clean_line:
-                pct_match = re.search(r"(\d+)%", clean_line)
-                if pct_match:
-                    pct = float(pct_match.group(1))
-                    # Map solver 0-100% into GUI 40-90%
-                    push_progress(40.0 + pct * 0.50, label="KBC Solve",
-                                  sub_label=f"Solver {int(pct)}% complete")
-            elif "Export ▶" in clean_line:
-                push_progress(92.0, label="Export", sub_label="Writing results...")
+                clean_line = line.strip()
+                if not clean_line:
+                    continue
 
-            # Log routing: important lines as INFO, noisy ticks as tick-style
-            if is_error:
-                log(clean_line, level="ERROR", phase="KBC Solve")
-            elif is_julia_info:
-                log(clean_line, phase="KBC Solve")
-            else:
-                log(clean_line, level="INFO", phase="KBC Solve", is_tick=True)
+                # Signal heartbeat thread that real output has started
+                if not _got_first_line:
+                    _got_first_line = True
+                    _heartbeat_stop.set()  # Kill heartbeat — real output is flowing
+
+                is_error = any(kw in clean_line for kw in (
+                    "Error", "SystemError", "Exception", "ERROR"
+                ))
+
+                # ---- Classify every Julia log line for phase/progress updates ----
+                # Julia now emits lines in the format: "TAG ▶ message"
+                is_julia_info = any(tag in clean_line for tag in (
+                    "Kementrality ▶", "NetworkReduction ▶", "Preparation ▶",
+                    "Export ▶", "GraphBuilder ▶", "KBC Solver ▶", "Ingestion ▶",
+                    "Solve ▶"
+                ))
+
+                # Advance progress bar based on recognised milestones
+                if "KBC Solver ▶ Starting analysis" in clean_line:
+                    push_progress(29.0, label="KBC Solve", sub_label="Julia engine ready.")
+                elif "Ingestion ▶" in clean_line and "Loading CSV" in clean_line:
+                    push_progress(30.0, label="KBC Solve", sub_label="Loading dataset...")
+                elif "Ingestion ▶" in clean_line and ("Dataset loaded" in clean_line or "features" in clean_line):
+                    push_progress(32.0, label="KBC Solve", sub_label="Dataset loaded.")
+                elif "Preparation ▶ Computing lengths" in clean_line:
+                    push_progress(33.0, label="KBC Solve", sub_label="Computing segment lengths...")
+                elif "Preparation ▶ Building primal graph" in clean_line:
+                    push_progress(35.0, label="KBC Solve", sub_label="Building primal graph...")
+                elif "uv-based primal" in clean_line or "falling back to coordinate" in clean_line:
+                    push_progress(37.0, label="KBC Solve", sub_label="Mapping junction nodes...")
+                elif "Primal graph built" in clean_line:
+                    push_progress(38.0, label="KBC Solve", sub_label="Graph topology ready.")
+                elif "Running with degree-2" in clean_line:
+                    push_progress(39.0, label="KBC Solve", sub_label="Degree-2 reduction...")
+                elif "Running without reduction" in clean_line:
+                    push_progress(39.0, label="KBC Solve", sub_label="Uncompressed graph mode.")
+                elif "NetworkReduction ▶" in clean_line and not _reduction_done:
+                    push_progress(40.0, label="KBC Solve", sub_label="Graph reduced.")
+                    _reduction_done = True
+                elif "Solving on entire graph" in clean_line:
+                    push_progress(41.0, label="KBC Solve", sub_label="Preparing Cholesky solver...")
+                elif "Running Cholesky factorisation" in clean_line:
+                    push_progress(42.0, label="KBC Solve", sub_label="Cholesky factorisation...")
+                    _cholesky_started = True
+                elif "Cholesky factorised" in clean_line:
+                    push_progress(44.0, label="KBC Solve", sub_label="Cholesky factorised. Solving...")
+                elif "Solver" in clean_line and "% complete" in clean_line:
+                    pct_match = re.search(r"(\d+)%", clean_line)
+                    if pct_match:
+                        pct = float(pct_match.group(1))
+                        # Map solver 0-100% into GUI 44-90%
+                        push_progress(44.0 + pct * 0.46, label="KBC Solve",
+                                      sub_label=f"Solver {int(pct)}% complete")
+                elif "Solver complete" in clean_line:
+                    push_progress(91.0, label="KBC Solve", sub_label="Solver finished.")
+                elif "Export ▶" in clean_line and "Writing" in clean_line:
+                    push_progress(93.0, label="Export", sub_label="Writing results...")
+                elif "Export ▶" in clean_line and "Wrote" in clean_line:
+                    push_progress(96.0, label="Export", sub_label="Results written.")
+                elif "KBC Solver ▶ Analysis complete" in clean_line:
+                    push_progress(99.0, label="Export", sub_label="Analysis complete!")
+
+                # Log routing: important tagged lines as INFO, noisy ticks as tick-style
+                if is_error:
+                    log(clean_line, level="ERROR", phase="KBC Solve")
+                elif is_julia_info:
+                    log(clean_line, phase="KBC Solve")
+                else:
+                    log(clean_line, level="INFO", phase="KBC Solve", is_tick=True)
+
+        finally:
+            # Always stop the heartbeat thread when Julia subprocess finishes
+            _heartbeat_stop.set()
 
         process.wait()
         
@@ -266,8 +344,19 @@ def run_kbc_pipeline(input_path, output_path, use_reduction=True, reg=1e-8, log_
         df_results = pd.read_csv(temp_out)
         
         # Left-join metrics back
-        df_spatial = df_spatial.drop(columns=["KBC", "KBC_log"], errors="ignore")
+        df_spatial = df_spatial.drop(columns=["KBC", "KBC_log", "KBC_minmax", "KBC_log_minmax"], errors="ignore")
         df_out = df_spatial.merge(df_results[["seg_id", "KBC", "KBC_log"]], on="seg_id", how="left")
+        
+        if normalize:
+            log("Applying min-max normalization to KBC variants...", phase="Export")
+            for col in ["KBC", "KBC_log"]:
+                min_val = df_out[col].min()
+                max_val = df_out[col].max()
+                norm_col = f"{col}_minmax"
+                if pd.notna(min_val) and pd.notna(max_val) and max_val > min_val:
+                    df_out[norm_col] = (df_out[col] - min_val) / (max_val - min_val)
+                else:
+                    df_out[norm_col] = 0.0
         
         # Export Spatial Files keeping CRS
         out_ext = os.path.splitext(output_path.lower())[1]
@@ -320,7 +409,8 @@ def run_cli_mode(args):
         run_kbc_pipeline(
             args.input, args.output, 
             use_reduction=args.reduction,
-            reg=args.reg
+            reg=args.reg,
+            normalize=args.normalize
         )
         print(f"KBC Solver > DONE! Execution time: {time.time() - start_time:.2f}s")
     except Exception as e:
@@ -340,10 +430,11 @@ if __name__ == "__main__":
     parser.add_argument("--reduction", dest="reduction", action="store_true", help="Enable degree-2 vertex reduction (Compressed Graph Mode)")
     parser.add_argument("--no-reduction", dest="reduction", action="store_false", help="Bypass degree-2 vertex reduction (Uncompressed Graph Mode)")
     parser.add_argument("--reg", type=float, default=1e-8, help="Regularization factor (default 1e-8)")
+    parser.add_argument("--normalize", dest="normalize", action="store_true", help="Enable Min-Max normalization for KBC variants (outputs KBC_minmax, KBC_log_minmax)")
     parser.add_argument("--gui", "-g", action="store_true", help="Launch interactive premium local Web GUI")
     parser.add_argument("--port", "-p", type=int, default=8000, help="Web server port (default 8000)")
     
-    parser.set_defaults(reduction=False)
+    parser.set_defaults(reduction=False, normalize=False)
     args = parser.parse_args()
     
     # Default to GUI mode if no arguments are provided, or if --gui is explicit
