@@ -199,8 +199,11 @@ def update_panel_height(inner_frame):
     )
     canvas.tag_lower("bg_rect")
 
+<<<<<<< HEAD
 julia_executable_path = "julia"
 
+=======
+>>>>>>> bd9d32ccca8d0a6082d150da69523d2b41f96084
 def check_julia_installed():
     global julia_executable_path
     
@@ -304,6 +307,41 @@ def check_julia_installed():
                     continue
 
     return False
+
+def install_python_via_winget():
+    try:
+        confirm = messagebox.askyesno(
+            "Python Installer",
+            "Python was not found on your system's PATH.\n\n"
+            "Python is required to run the Kemeny Solver.\n"
+            "Would you like the launcher to install it automatically via winget?"
+        )
+        if not confirm:
+            return False
+
+        messagebox.showinfo(
+            "Installing Python",
+            "Python 3.13 installation has started in the background.\n\n"
+            "Please allow 1-2 minutes for it to complete. A UAC authorization prompt may appear."
+        )
+
+        # Install Python 3.13 via winget, ensuring it is added to PATH
+        subprocess.check_call(
+            ["winget", "install", "--id", "Python.Python.3.13", "--silent",
+             "--accept-source-agreements", "--accept-package-agreements",
+             "--override", "/quiet InstallAllUsers=1 PrependPath=1"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL
+        )
+        return True
+    except Exception as e:
+        messagebox.showerror(
+            "Python Installation Failed",
+            f"Failed to install Python automatically:\n{e}\n\n"
+            "Please install Python 3.10+ manually from https://www.python.org/downloads/\n"
+            "and ensure 'Add Python to PATH' is checked during installation."
+        )
+        return False
 
 def install_python_via_winget():
     try:
@@ -730,7 +768,11 @@ def create_gui(script_dir):
             root.after(0, lambda: status_val.configure(text="Instantiating Julia modules..."))
             try:
                 subprocess.check_call(
+<<<<<<< HEAD
                     [julia_executable_path, "--project=" + script_dir, "-e", "using Pkg; Pkg.instantiate(); Pkg.precompile()"],
+=======
+                    ["julia", "--project=" + script_dir, "-e", "using Pkg; Pkg.instantiate(); Pkg.precompile()"],
+>>>>>>> bd9d32ccca8d0a6082d150da69523d2b41f96084
                     stdout=subprocess.DEVNULL,
                     stderr=subprocess.DEVNULL,
                     creationflags=creation_flags
@@ -744,7 +786,10 @@ def create_gui(script_dir):
                 py_cmd = get_python_cmd()
                 env = os.environ.copy()
                 env["JIT_LAUNCHER_PID"] = str(os.getpid())
+<<<<<<< HEAD
                 env["JULIA_EXECUTABLE_PATH"] = julia_executable_path
+=======
+>>>>>>> bd9d32ccca8d0a6082d150da69523d2b41f96084
                 server_process = subprocess.Popen(
                     [py_cmd, "-u", solver_py, "--gui"],
                     stdout=subprocess.PIPE,
