@@ -1,4 +1,21 @@
 #!/usr/bin/env python3
+# -----------------------------------------------------------------------------
+# <JIT KBC Solver: Julia-Engine | Kemeny-Based Centrality Solver>
+# Copyright (C) 2026 Diego Altafini
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU Affero General Public License as published
+# by the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU Affero General Public License for more details.
+#
+# You should have received a copy of the GNU Affero General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+# -----------------------------------------------------------------------------
 """
 kemeny_solver.py — Standalone Python Wrapper
 Coordinates Ingestion, Preparation, Solving, and Exporting for the Kemeny Solver.
@@ -29,6 +46,92 @@ except ImportError:
     print("Error: Required Python libraries are missing!")
     print("Please install them using: pip install pandas geopandas shapely pyarrow")
     sys.exit(1)
+
+# ---------------------------------------------------------------------------
+# Hardware and RAM Auto-Configuration
+# ---------------------------------------------------------------------------
+def get_safe_thread_count(n_segs):
+    """
+    Computes a safe maximum thread count for Julia based on available system memory
+    and the estimated KBC memory footprint. Matches Kementrality.jl estimation logic.
+    """
+    cores = os.cpu_count() or 1
+    total_ram_gb = 8.0  # Fallback default
+    free_ram_gb = 4.0   # Fallback default
+
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            class MEMORYSTATUSEX(ctypes.Structure):
+                _fields_ = [
+                    ("dwLength", ctypes.c_ulong),
+                    ("dwMemoryLoad", ctypes.c_ulong),
+                    ("ullTotalPhys", ctypes.c_ulonglong),
+                    ("ullAvailPhys", ctypes.c_ulonglong),
+                    ("ullTotalPageFile", ctypes.c_ulonglong),
+                    ("ullAvailPageFile", ctypes.c_ulonglong),
+                    ("ullTotalVirtual", ctypes.c_ulonglong),
+                    ("ullAvailVirtual", ctypes.c_ulonglong),
+                    ("ullAvailExtendedVirtual", ctypes.c_ulonglong),
+                ]
+            stat = MEMORYSTATUSEX()
+            stat.dwLength = ctypes.sizeof(stat)
+            ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(stat))
+            total_ram_gb = stat.ullTotalPhys / (1024 ** 3)
+            free_ram_gb = stat.ullAvailPhys / (1024 ** 3)
+        except Exception:
+            pass
+    elif sys.platform == "darwin":
+        try:
+            total_bytes = int(subprocess.check_output(["sysctl", "-n", "hw.memsize"]).strip())
+            total_ram_gb = total_bytes / (1024 ** 3)
+            # vm_stat to get free memory pages
+            vm_stat = subprocess.check_output(["vm_stat"]).decode()
+            pagesize = 4096
+            for line in vm_stat.split('\n'):
+                if "page size of" in line:
+                    pagesize = int(line.split()[-2])
+                if "Pages free:" in line:
+                    free_pages = int(line.split()[-1].replace('.', ''))
+                    free_ram_gb = (free_pages * pagesize) / (1024 ** 3)
+                    break
+            else:
+                free_ram_gb = total_ram_gb * 0.5
+        except Exception:
+            pass
+    else:  # Linux
+        try:
+            with open('/proc/meminfo', 'r') as f:
+                for line in f:
+                    if 'MemTotal:' in line:
+                        total_ram_gb = int(line.split()[1]) / (1024 ** 2)
+                    elif 'MemAvailable:' in line:
+                        free_ram_gb = int(line.split()[1]) / (1024 ** 2)
+                        break
+        except Exception:
+            pass
+
+    # Usable RAM mapping from Kementrality.jl
+    usable_ram_gb = max(free_ram_gb, total_ram_gb * 0.25)
+    
+    # We estimate n_nodes as n_segs as a conservative proxy
+    n_nodes = n_segs
+    
+    # Solve for t_count: est_ram = 0.4 + (n * (1000 + t_count * 400)) / 1024^3 <= usable_ram
+    limit_bytes = (usable_ram_gb - 0.4) * (1024 ** 3)
+    if limit_bytes <= 0:
+        safe_threads = 1
+    else:
+        # 1000 + t_count * 400 <= limit_bytes / n_nodes
+        # t_count * 400 <= (limit_bytes / n_nodes) - 1000
+        val = (limit_bytes / n_nodes) - 1000
+        if val <= 0:
+            safe_threads = 1
+        else:
+            safe_threads = math.floor(val / 400)
+
+    final_threads = max(1, min(safe_threads, cores))
+    return final_threads, total_ram_gb, free_ram_gb, usable_ram_gb
 
 # ---------------------------------------------------------------------------
 # Core Spatial Ingestion and Preparation Pipeline
@@ -70,8 +173,25 @@ def run_kbc_pipeline(input_path, output_path, use_reduction=True, reg=1e-8, norm
             df_spatial = pd.read_csv(input_path)
             is_spatial = False
         elif ext in (".geoparquet", ".parquet"):
-            df_spatial = gpd.read_parquet(input_path)
-            is_spatial = True
+            try:
+                df_spatial = gpd.read_parquet(input_path)
+                is_spatial = True
+            except ValueError as e:
+                if "Missing geo metadata" in str(e):
+                    # Fallback to pandas for standard Parquet files
+                    df_spatial = pd.read_parquet(input_path)
+                    if "geometry" in df_spatial.columns:
+                        try:
+                            import shapely.wkb
+                            geoms = df_spatial["geometry"].apply(lambda val: shapely.wkb.loads(val) if isinstance(val, bytes) else val)
+                            df_spatial = gpd.GeoDataFrame(df_spatial, geometry=geoms)
+                            is_spatial = True
+                        except Exception:
+                            is_spatial = False
+                    else:
+                        is_spatial = False
+                else:
+                    raise e
         else:
             df_spatial = gpd.read_file(input_path)
             is_spatial = True
@@ -186,14 +306,24 @@ def run_kbc_pipeline(input_path, output_path, use_reduction=True, reg=1e-8, norm
         df_temp.to_csv(temp_in, index=False)
         push_progress(25.0, label="Preparation", sub_label="Handoff to Julia solver...")
 
+        # Calculate safe thread count dynamically to avoid OOM
+        safe_threads, total_ram, free_ram, usable_ram = get_safe_thread_count(len(df_spatial))
+
         # 3. KBC Solver Executing Stage (Julia subprocess)
         log("Booting Julia KBC solver...", phase="KBC Solve", is_new_phase=True)
+        log(f"Resources > System: {os.cpu_count() or 1} Cores, {total_ram:.1f} GB Total, {free_ram:.1f} GB Free ({usable_ram:.1f} GB usable)", phase="KBC Solve")
+        log(f"Resources > Config: {safe_threads}/{os.cpu_count() or 1} threads active (RAM auto-configured)", phase="KBC Solve")
+        
+        if safe_threads < (os.cpu_count() or 1):
+            log(f"[WARN] Resources > RAM limits parallelism: {safe_threads}/{os.cpu_count() or 1} cores active. Close other applications to unlock more threads.", phase="KBC Solve")
+
         julia_dir = os.path.dirname(os.path.realpath(__file__))
         julia_script = os.path.join(julia_dir, "Solve_KBC.jl")
         
         cmd = [
             "julia",
             "--project=" + julia_dir,
+            "-t", str(safe_threads),
             "--color=no",     # Suppress ANSI escape codes from corrupting the pipe
             julia_script,
             temp_in, temp_out
@@ -267,6 +397,9 @@ def run_kbc_pipeline(input_path, output_path, use_reduction=True, reg=1e-8, norm
                 is_error = any(kw in clean_line for kw in (
                     "Error", "SystemError", "Exception", "ERROR"
                 ))
+                is_warning = any(kw in clean_line for kw in (
+                    "Warning", "WARNING", "[WARN]"
+                ))
 
                 # ---- Classify every Julia log line for phase/progress updates ----
                 # Julia now emits lines in the format: "TAG ▶ message"
@@ -321,9 +454,11 @@ def run_kbc_pipeline(input_path, output_path, use_reduction=True, reg=1e-8, norm
                 elif "KBC Solver ▶ Analysis complete" in clean_line:
                     push_progress(99.0, label="Export", sub_label="Analysis complete!")
 
-                # Log routing: important tagged lines as INFO, noisy ticks as tick-style
+                # Log routing: important tagged lines as INFO, warnings as WARN, noisy ticks as tick-style
                 if is_error:
                     log(clean_line, level="ERROR", phase="KBC Solve")
+                elif is_warning:
+                    log(clean_line, level="WARN", phase="KBC Solve")
                 elif is_julia_info:
                     log(clean_line, phase="KBC Solve")
                 else:

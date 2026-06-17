@@ -1,3 +1,21 @@
+# -----------------------------------------------------------------------------
+# <JIT KBC Solver: Julia Engine | Kemeny-based Centrality Solver>
+# Copyright (C) 2026 Diego Altafini
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU Affero General Public License as published
+# by the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU Affero General Public License for more details.
+#
+# You should have received a copy of the GNU Affero General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+# -----------------------------------------------------------------------------
+
 module Kementrality
 
 using DataFrames
@@ -116,8 +134,25 @@ function _solve_filtered_cholesky(A::SparseMatrixCSC{Float64,Int}, w_reduced::Ve
     m = ne(GR)
     d = vec(sum(A, dims=2))
     
+    # Memory safety check
+    total_ram = Sys.total_memory() / 1024^3
+    free_ram_raw = try Sys.free_memory() / 1024^3 catch; total_ram * 0.5 end
+    free_ram = max(free_ram_raw, total_ram * 0.25)
+    
+    t_count = Threads.nthreads()
+    # Footprint: ~0.4GB base + sparse factor footprint (~n * 1KB) + thread vector workspaces (T * n * 400B)
+    est_ram = 0.4 + (n * (1000 + t_count * 400)) / 1024^3
+    
+    _jlog("Kementrality", "Memory Check: $(round(free_ram_raw; digits=2)) GB Free ($(round(free_ram; digits=2)) GB usable) | Estimated KBC RAM footprint: $(round(est_ram; digits=2)) GB (threads=$(t_count))")
+    
+    if est_ram > free_ram
+        _jlog("Kementrality", "[WARN] Low Memory Warning: Estimated RAM footprint ($(round(est_ram; digits=2)) GB) exceeds usable RAM ($(round(free_ram; digits=2)) GB). The solver may run out of memory and crash!")
+    end
+    
     # T = D(1 + reg) - A
-    T = spdiagm(0 => d .* (1.0 + reg)) - A
+    # Diagonal shifting to ensure strict positive-definiteness and numerical stability in factorization
+    epsilon = 1e-15 .* sin.(1:n)
+    T = spdiagm(0 => d .* (1.0 + reg) .+ epsilon) - A
     
     # Sparse Cholesky factorization (Symmetric)
     _jlog("Kementrality", "Running Cholesky factorisation on $(n)×$(n) matrix...")

@@ -2,6 +2,15 @@
 import { state } from './state.js';
 
 export function handleFilesSelection(files) {
+    if (files.length === 0) return;
+    const incomingAreNative = !!files[0].path;
+    const existingAreNative = state.selectedFiles.length > 0 && !!state.selectedFiles[0].path;
+    
+    // Clear queue if mixing native local paths and browser File objects to avoid conflicts
+    if (state.selectedFiles.length > 0 && incomingAreNative !== existingAreNative) {
+        state.selectedFiles = [];
+    }
+
     // Append files to selection list, preventing duplicate file names
     files.forEach(file => {
         if (!state.selectedFiles.some(f => f.name === file.name)) {
@@ -94,9 +103,33 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     if (dropzone && filePicker) {
-        // Click on dropzone to browse
-        dropzone.addEventListener("click", () => {
-            filePicker.click();
+        let isDialogOpen = false;
+
+        // Click on dropzone to browse — uses native Python filedialog landing in datasets/
+        dropzone.addEventListener("click", (e) => {
+            e.stopPropagation();
+            if (isDialogOpen) return;
+            isDialogOpen = true;
+
+            fetch("/select_files")
+                .then(res => res.json())
+                .then(data => {
+                    isDialogOpen = false;
+                    if (data && data.success) {
+                        if (data.files && data.files.length > 0) {
+                            handleFilesSelection(data.files);
+                        }
+                        // user cancelled — success but empty files, do nothing
+                    } else {
+                        console.warn("Backend filedialog unavailable, using browser default:", data ? data.error : "Unknown error");
+                        filePicker.click();
+                    }
+                })
+                .catch(err => {
+                    isDialogOpen = false;
+                    console.error("Local file dialog request failed, falling back to browser dialog:", err);
+                    filePicker.click();
+                });
         });
 
         // File selected via picker
