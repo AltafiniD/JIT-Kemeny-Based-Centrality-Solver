@@ -44,9 +44,11 @@ running = True
 
 python_executable_path = None
 
-def get_python_cmd():
+def get_python_cmd(force_refresh=False):
     global python_executable_path
-    if python_executable_path:
+    if force_refresh:
+        python_executable_path = None
+    elif python_executable_path:
         return python_executable_path
 
     # If bundled, sys.executable is the launcher exe, not python.
@@ -384,73 +386,7 @@ def check_julia_installed():
 
     return False
 
-def install_python_via_winget():
-    try:
-        confirm = messagebox.askyesno(
-            "Python Installer",
-            "Python was not found on your system's PATH.\n\n"
-            "Python is required to run the Kemeny Solver.\n"
-            "Would you like the launcher to install it automatically via winget?"
-        )
-        if not confirm:
-            return False
-
-        messagebox.showinfo(
-            "Installing Python",
-            "Python 3.13 installation has started in the background.\n\n"
-            "Please allow 1-2 minutes for it to complete. A Windows administrator authorization prompt (User Account Control) may appear in your taskbar. Please click 'Yes' to allow the installation to proceed."
-        )
-
-        # Install Python 3.13 via winget, ensuring it is added to PATH
-        subprocess.check_call(
-            ["winget", "install", "--id", "Python.Python.3.13", "--silent",
-             "--accept-source-agreements", "--accept-package-agreements",
-             "--override", "/quiet InstallAllUsers=1 PrependPath=1"],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL
-        )
-        return True
-    except Exception as e:
-        messagebox.showerror(
-            "Python Installation Failed",
-            f"Failed to install Python automatically:\n{e}\n\n"
-            "Please install Python 3.10+ manually from https://www.python.org/downloads/\n"
-            "and ensure 'Add Python to PATH' is checked during installation."
-        )
-        return False
-
-def install_julia_via_winget():
-    try:
-        # Prompt user first
-        confirm = messagebox.askyesno(
-            "Julia Installer",
-            "Julia was not found on your system's PATH.\n\n"
-            "Julia is required to execute the Kemeny Solver calculations.\n"
-            "Would you like the launcher to install it automatically via winget?"
-        )
-        if not confirm:
-            return False
-
-        messagebox.showinfo(
-            "Installing Julia",
-            "Julia installation has started in the background.\n\n"
-            "Please allow 1-2 minutes for it to complete. A Windows administrator authorization prompt (User Account Control) may appear in your taskbar. Please click 'Yes' to allow the installation to proceed."
-        )
-
-        # Run winget installer
-        subprocess.check_call(
-            ["winget", "install", "--id", "Julialang.Julia", "--silent", "--accept-source-agreements", "--accept-package-agreements"],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL
-        )
-        return True
-    except Exception as e:
-        messagebox.showerror(
-            "Julia Installation Failed",
-            f"Failed to install Julia automatically:\n{e}\n\n"
-            "Please install Julia manually from https://julialang.org/downloads/"
-        )
-        return False
+# Installation helper functions are now integrated directly inside the unified Setup Wizard.
 
 def check_python_dependencies(requirements_path):
     py_cmd = get_python_cmd()
@@ -891,13 +827,296 @@ def create_gui(script_dir):
     
     return root
 
-def main():
+class DependencyWizard:
+    def __init__(self, script_dir):
+        self.script_dir = script_dir
+        self.requirements_txt = os.path.join(self.script_dir, "requirements.txt")
+        self.success = False
+        
+        self.root = tk.Tk()
+        self.root.title("KBC Solver Setup Wizard")
+        
+        # Center the window
+        window_width = 520
+        window_height = 420
+        screen_width = self.root.winfo_screenwidth()
+        screen_height = self.root.winfo_screenheight()
+        pos_x = (screen_width - window_width) // 2
+        pos_y = (screen_height - window_height) // 2
+        self.root.geometry(f"{window_width}x{window_height}+{pos_x}+{pos_y}")
+        self.root.resizable(False, False)
+        self.root.configure(bg="#020617")
+        
+        # Dark title bar for Windows
+        if sys.platform == "win32":
+            try:
+                import ctypes
+                self.root.update()
+                hwnd = ctypes.windll.user32.GetParent(self.root.winfo_id())
+                value = ctypes.c_int(1)
+                ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, 20, ctypes.byref(value), ctypes.sizeof(value))
+                ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, 19, ctypes.byref(value), ctypes.sizeof(value))
+            except Exception:
+                pass
 
+        # Title Label
+        title_lbl = tk.Label(
+            self.root,
+            text="JIT KBC Solver Setup Wizard",
+            fg="#f3f4f6",
+            bg="#020617",
+            font=("Segoe UI", 14, "bold")
+        )
+        title_lbl.pack(anchor="w", padx=24, pady=(24, 4))
+        
+        desc_lbl = tk.Label(
+            self.root,
+            text="The solver requires some external components to run calculations.\nWe will configure them automatically below.",
+            fg="#9ca3af",
+            bg="#020617",
+            font=("Segoe UI", 9),
+            justify="left"
+        )
+        desc_lbl.pack(anchor="w", padx=24, pady=(0, 18))
+        
+        # Panel container for checklist
+        panel = tk.Frame(
+            self.root,
+            bg="#070b1c",
+            highlightbackground="#111525",
+            highlightthickness=1,
+            bd=0
+        )
+        panel.pack(fill="x", padx=24, pady=4)
+        
+        # Status rows list
+        self.rows = {}
+        self.add_status_row(panel, "python", "Python 3.13 Environment")
+        self.add_status_row(panel, "julia", "Julia Calculation Engine")
+        self.add_status_row(panel, "deps", "Python Spatial Packages (pandas, geopandas, etc.)")
+        
+        # Log Label
+        self.log_lbl = tk.Label(
+            self.root,
+            text="Ready to begin configuration.",
+            fg="#9ca3af",
+            bg="#020617",
+            font=("Segoe UI", 9, "italic")
+        )
+        self.log_lbl.pack(anchor="w", padx=24, pady=(16, 4))
+        
+        # Progressbar
+        self.progress = ttk.Progressbar(self.root, orient="horizontal", mode="determinate")
+        self.progress.pack(fill="x", padx=24, pady=4)
+        self.progress["value"] = 0
+        
+        # Buttons Frame
+        btn_frame = tk.Frame(self.root, bg="#020617")
+        btn_frame.pack(fill="x", padx=24, pady=(20, 24), side="bottom")
+        
+        # ttk styles for buttons
+        style = ttk.Style()
+        style.theme_use("clam")
+        style.configure("Wizard.Accent.TButton", background="#0ea5e9", foreground="white", font=("Segoe UI", 9, "bold"), borderwidth=0, relief="flat", bordercolor="#0ea5e9", lightcolor="#0ea5e9", darkcolor="#0ea5e9")
+        style.map("Wizard.Accent.TButton", background=[("active", "#0284c7"), ("disabled", "#101322")], foreground=[("disabled", "#5c5f78")])
+        style.configure("Wizard.Neutral.TButton", background="#1e293b", foreground="white", font=("Segoe UI", 9, "bold"), borderwidth=0, relief="flat", bordercolor="#1e293b", lightcolor="#1e293b", darkcolor="#1e293b")
+        style.map("Wizard.Neutral.TButton", background=[("active", "#334155")])
+        
+        self.btn_action = ttk.Button(btn_frame, text="Install Dependencies", style="Wizard.Accent.TButton", width=22, command=self.start_install)
+        self.btn_action.pack(side="left")
+        
+        btn_exit = ttk.Button(btn_frame, text="Exit", style="Wizard.Neutral.TButton", width=12, command=self.exit_wizard)
+        btn_exit.pack(side="right")
+        
+        self.update_statuses()
+        
+    def add_status_row(self, parent, key, label_text):
+        row_frame = tk.Frame(parent, bg="#070b1c", padx=14, pady=8)
+        row_frame.pack(fill="x")
+        
+        bullet = tk.Label(row_frame, text="●", fg="#0ea5e9", bg="#070b1c", font=("Segoe UI", 11))
+        bullet.pack(side="left", padx=(0, 10))
+        
+        lbl = tk.Label(row_frame, text=label_text, fg="#f3f4f6", bg="#070b1c", font=("Segoe UI", 9, "bold"))
+        lbl.pack(side="left")
+        
+        val_lbl = tk.Label(row_frame, text="Checking...", fg="#f59e0b", bg="#070b1c", font=("Segoe UI", 9, "bold"))
+        val_lbl.pack(side="right")
+        
+        self.rows[key] = {"bullet": bullet, "label": lbl, "value": val_lbl}
+        
+    def update_statuses(self):
+        # Python Status
+        py_found = self.check_python()
+        if py_found:
+            self.set_row_state("python", "Installed", "#10b981", "✓", "#10b981")
+        else:
+            self.set_row_state("python", "Missing", "#ef4444", "✗", "#ef4444")
+            
+        # Julia Status
+        julia_found = check_julia_installed()
+        if julia_found:
+            self.set_row_state("julia", "Installed", "#10b981", "✓", "#10b981")
+        else:
+            self.set_row_state("julia", "Missing", "#ef4444", "✗", "#ef4444")
+            
+        # Dependencies Status
+        if py_found:
+            deps_found = check_python_dependencies(self.requirements_txt)
+            if deps_found:
+                self.set_row_state("deps", "Installed", "#10b981", "✓", "#10b981")
+            else:
+                self.set_row_state("deps", "Missing", "#ef4444", "✗", "#ef4444")
+        else:
+            deps_found = False
+            self.set_row_state("deps", "Pending Python", "#9ca3af", "●", "#9ca3af")
+            
+        # If all ready, change button to Launch
+        if py_found and julia_found and deps_found:
+            self.btn_action.configure(text="Launch Solver")
+            self.btn_action.configure(command=self.launch_app)
+            self.success = True
+            
+    def set_row_state(self, key, text, color, symbol, symbol_color):
+        def update():
+            self.rows[key]["value"].configure(text=text, fg=color)
+            self.rows[key]["bullet"].configure(text=symbol, fg=symbol_color)
+        self.root.after(0, update)
+        
+    def check_python(self):
+        py_cmd = get_python_cmd(force_refresh=True)
+        try:
+            subprocess.check_call(
+                [py_cmd, "--version"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL
+            )
+            return True
+        except Exception:
+            return False
+
+    def log(self, text, is_error=False):
+        color = "#ef4444" if is_error else "#9ca3af"
+        def update():
+            self.log_lbl.configure(text=text, fg=color)
+        self.root.after(0, update)
+
+    def update_progress(self, val):
+        def update():
+            self.progress["value"] = val
+        self.root.after(0, update)
+
+    def start_install(self):
+        self.btn_action.state(["disabled"])
+        self.log("Starting installation wizard...")
+        threading.Thread(target=self.install_thread, daemon=True).start()
+
+    def install_thread(self):
+        try:
+            # Step 1: Python
+            self.update_progress(5)
+            py_found = self.check_python()
+            if not py_found:
+                self.set_row_state("python", "Installing...", "#f59e0b", "⏳", "#f59e0b")
+                self.log("Installing Python 3.13 via winget (requires Windows administrator approval)...")
+                # Run winget installer
+                subprocess.check_call(
+                    ["winget", "install", "--id", "Python.Python.3.13", "--silent",
+                     "--accept-source-agreements", "--accept-package-agreements",
+                     "--override", "/quiet InstallAllUsers=1 PrependPath=1"],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL
+                )
+                py_found = self.check_python()
+                if not py_found:
+                    raise Exception("Python installation could not be completed or verified.")
+                self.set_row_state("python", "Installed", "#10b981", "✓", "#10b981")
+            else:
+                self.set_row_state("python", "Installed", "#10b981", "✓", "#10b981")
+                
+            self.update_progress(35)
+            
+            # Step 2: Julia
+            julia_found = check_julia_installed()
+            if not julia_found:
+                self.set_row_state("julia", "Installing...", "#f59e0b", "⏳", "#f59e0b")
+                self.log("Installing Julia Lang via winget (requires Windows administrator approval)...")
+                subprocess.check_call(
+                    ["winget", "install", "--id", "Julialang.Julia", "--silent", "--accept-source-agreements", "--accept-package-agreements"],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL
+                )
+                julia_found = check_julia_installed()
+                if not julia_found:
+                    raise Exception("Julia installation could not be completed or verified.")
+                self.set_row_state("julia", "Installed", "#10b981", "✓", "#10b981")
+            else:
+                self.set_row_state("julia", "Installed", "#10b981", "✓", "#10b981")
+                
+            self.update_progress(70)
+            
+            # Step 3: Python Packages
+            self.set_row_state("deps", "Installing...", "#f59e0b", "⏳", "#f59e0b")
+            self.log("Installing required Python packages (pandas, geopandas, shapely, pyarrow)...")
+            
+            py_cmd = get_python_cmd()
+            if os.path.exists(self.requirements_txt):
+                subprocess.check_call(
+                    [py_cmd, "-m", "pip", "install", "-r", self.requirements_txt],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL
+                )
+            else:
+                subprocess.check_call(
+                    [py_cmd, "-m", "pip", "install", "pandas", "geopandas", "shapely", "pyarrow"],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL
+                )
+                
+            deps_found = check_python_dependencies(self.requirements_txt)
+            if not deps_found:
+                raise Exception("Python package dependencies could not be verified.")
+                
+            self.set_row_state("deps", "Installed", "#10b981", "✓", "#10b981")
+            self.update_progress(100)
+            
+            self.log("All dependencies successfully installed!")
+            self.success = True
+            self.root.after(0, self.finish_setup)
+            
+        except Exception as e:
+            self.log(f"Error: {e}", is_error=True)
+            self.root.after(0, self.enable_retry)
+
+    def finish_setup(self):
+        self.btn_action.configure(text="Launch Solver", style="Wizard.Accent.TButton")
+        self.btn_action.configure(command=self.launch_app)
+        self.btn_action.state(["!disabled"])
+
+    def enable_retry(self):
+        self.btn_action.configure(text="Retry Setup")
+        self.btn_action.state(["!disabled"])
+
+    def launch_app(self):
+        self.root.destroy()
+
+    def exit_wizard(self):
+        self.root.destroy()
+        sys.exit(0)
+
+    def run(self):
+        self.root.mainloop()
+        return self.success
+
+def main():
     # Hide temporary root window for checking dependencies
     temp_root = tk.Tk()
     temp_root.withdraw()
     
-    # Check if python is on PATH; offer auto-install via winget if missing
+    script_dir = os.path.dirname(os.path.realpath(sys.argv[0]))
+    requirements_txt = os.path.join(script_dir, "requirements.txt")
+    
+    # Run initial checks
     python_found = True
     py_cmd = get_python_cmd()
     try:
@@ -908,132 +1127,25 @@ def main():
         )
     except (subprocess.CalledProcessError, FileNotFoundError):
         python_found = False
-
-    if not python_found:
-        if sys.platform == "win32":
-            success = install_python_via_winget()
-            if success:
-                # Re-check python on-the-fly without requiring immediate restart
-                py_cmd = get_python_cmd()
-                try:
-                    subprocess.check_call(
-                        [py_cmd, "--version"],
-                        stdout=subprocess.DEVNULL,
-                        stderr=subprocess.DEVNULL
-                    )
-                    python_found = True
-                except Exception:
-                    python_found = False
-
-                if not python_found:
-                    messagebox.showinfo(
-                        "Restart Required",
-                        "Python installation was successfully initiated in the background.\n\n"
-                        "Please close and restart this launcher so it can inherit the updated Windows system PATH."
-                    )
-                    return
-            else:
-                messagebox.showwarning(
-                    "Python Missing",
-                    "Python is required to run the solver. The launcher will now exit."
-                )
-                return
-        elif sys.platform == "darwin":
-            messagebox.showwarning(
-                "Python Missing",
-                "Python was not found on your system's PATH.\n\n"
-                "Python is required to run the solver. Please download and install Python 3.10+ from:\n"
-                "https://www.python.org/downloads/\n"
-                "or install it via Homebrew:\n"
-                "brew install python"
-            )
-            return
-        else:
-            messagebox.showwarning(
-                "Python Missing",
-                "Python was not found on your system's PATH.\n\n"
-                "Python is required to run the solver. Please install Python 3.10+ and python3-tk using your system's package manager:\n"
-                "e.g., sudo apt install python3 python3-pip python3-tk"
-            )
-            return
-
-    script_dir = os.path.dirname(os.path.realpath(sys.argv[0]))
-    solver_py = os.path.join(script_dir, "kemeny_solver.py")
-    requirements_txt = os.path.join(script_dir, "requirements.txt")
-
-    if not os.path.exists(solver_py):
-        messagebox.showerror(
-            "Launcher Error",
-            f"Could not find 'kemeny_solver.py' in the directory:\n{script_dir}"
-        )
-        return
-
-    # Check and install Julia
-    if not check_julia_installed():
-        if sys.platform == "win32":
-            success = install_julia_via_winget()
-            if success:
-                # Re-check julia on-the-fly without requiring immediate restart
-                if not check_julia_installed():
-                    messagebox.showinfo(
-                        "Restart Required",
-                        "Julia installation was successfully initiated in the background.\n\n"
-                        "Please close and restart this launcher so it can inherit the updated Windows system PATH."
-                    )
-                    return
-            else:
-                messagebox.showwarning(
-                    "Julia Missing",
-                    "Julia is required to execute the calculations. The launcher will now exit."
-                )
-                return
-        elif sys.platform == "darwin":
-            messagebox.showwarning(
-                "Julia Missing",
-                "Julia was not found on your system's PATH.\n\n"
-                "Julia is required to execute the calculations. Please download and install Julia from:\n"
-                "https://julialang.org/downloads/\n"
-                "or install it via Homebrew:\n"
-                "brew install julia"
-            )
-            return
-        else:
-            messagebox.showwarning(
-                "Julia Missing",
-                "Julia was not found on your system's PATH.\n\n"
-                "Julia is required to execute the calculations. Please install Julia via juliaup:\n"
-                "curl -fsSL https://install.julialang.org | sh\n"
-                "or download from https://julialang.org/downloads/"
-            )
-            return
-
-    # Check and install Python dependencies
-    if not check_python_dependencies(requirements_txt):
-        if os.path.exists(requirements_txt):
-            install_dependencies(requirements_txt)
-        else:
-            py_cmd = get_python_cmd()
-            try:
-                subprocess.check_call(
-                    [py_cmd, "-m", "pip", "install", "pandas", "geopandas", "shapely", "pyarrow"],
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL
-                )
-            except Exception:
-                pass
         
-        if not check_python_dependencies(requirements_txt):
-            messagebox.showerror(
-                "Dependency Error",
-                "Some required Python packages (geopandas, pandas, shapely, pyarrow) are missing and could not be installed automatically.\n\n"
-                "Please run: pip install pandas geopandas shapely pyarrow"
-            )
-            return
-
-    # Destroy the temporary dependency window
-    temp_root.destroy()
+    julia_found = check_julia_installed()
     
-    # Launch main controller panel
+    if python_found:
+        deps_found = check_python_dependencies(requirements_txt)
+    else:
+        deps_found = False
+        
+    # If anything is missing, open the DependencyWizard
+    if not (python_found and julia_found and deps_found):
+        temp_root.destroy() # Destroy temporary root
+        wizard = DependencyWizard(script_dir)
+        success = wizard.run()
+        if not success:
+            return # User closed the wizard or it failed
+    else:
+        temp_root.destroy()
+
+    # Now launch main controller panel
     app = create_gui(script_dir)
     app.mainloop()
 
