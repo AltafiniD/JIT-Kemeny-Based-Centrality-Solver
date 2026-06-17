@@ -42,24 +42,104 @@ server_process = None
 server_port = 8000
 running = True
 
+python_executable_path = None
+
 def get_python_cmd():
+    global python_executable_path
+    if python_executable_path:
+        return python_executable_path
+
     # If bundled, sys.executable is the launcher exe, not python.
     # Otherwise, sys.executable is python itself.
     candidates = []
     if not getattr(sys, "frozen", False):
         candidates.append(sys.executable)
-    candidates.extend(["python3", "python"])
-    for cmd in candidates:
+    
+    # 1. Try standard path commands first (using shell=True for aliases)
+    for cmd in ["python3", "python"]:
         try:
             subprocess.check_call(
-                [cmd, "--version"],
+                f"{cmd} --version",
+                shell=True,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL
             )
+            python_executable_path = cmd
             return cmd
-        except (subprocess.CalledProcessError, FileNotFoundError):
-            continue
-    return "python3" if sys.platform != "win32" else "python"
+        except Exception:
+            pass
+
+    # 2. Try Windows 'where' (Windows) or 'which' (Unix)
+    if sys.platform == "win32":
+        try:
+            out = subprocess.check_output("where python", shell=True, text=True, stderr=subprocess.DEVNULL)
+            paths = [p.strip() for p in out.split('\n') if p.strip()]
+            for p in paths:
+                if os.path.exists(p) and not p.lower().endswith("python.exe"):
+                    # skip python shims that open store
+                    continue
+                # Test the executable
+                try:
+                    subprocess.check_call([p, "--version"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    python_executable_path = p
+                    return p
+                except Exception:
+                    pass
+        except Exception:
+            pass
+    else:
+        for cmd in ["python3", "python"]:
+            try:
+                out = subprocess.check_output(["which", cmd], text=True, stderr=subprocess.DEVNULL)
+                p = out.strip()
+                if os.path.exists(p):
+                    subprocess.check_call([p, "--version"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    python_executable_path = p
+                    return p
+            except Exception:
+                pass
+
+    # 3. Fallback scan standard directories (including other user profile directories)
+    if sys.platform == "win32":
+        import glob
+        local_appdata = os.environ.get("LOCALAPPDATA", "")
+        program_files = os.environ.get("ProgramFiles", "")
+        
+        dir_candidates = []
+        try:
+            for user_dir in glob.glob("C:\\Users\\*"):
+                if os.path.basename(user_dir).lower() in ("all users", "default", "default user", "public", "desktop.ini"):
+                    continue
+                # Local User Program installations: AppData/Local/Programs/Python/Python*/python.exe
+                local_py_pattern = os.path.join(user_dir, "AppData", "Local", "Programs", "Python", "Python*", "python.exe")
+                dir_candidates.extend(glob.glob(local_py_pattern))
+                # Store/Winget shims
+                dir_candidates.append(os.path.join(user_dir, "AppData", "Local", "Microsoft", "WindowsApps", "python.exe"))
+        except Exception:
+            pass
+            
+        if local_appdata:
+            local_py_pattern = os.path.join(local_appdata, "Programs", "Python", "Python*", "python.exe")
+            dir_candidates.extend(glob.glob(local_py_pattern))
+            dir_candidates.append(os.path.join(local_appdata, "Microsoft", "WindowsApps", "python.exe"))
+        if program_files:
+            pf_py_pattern = os.path.join(program_files, "Python*", "python.exe")
+            dir_candidates.extend(glob.glob(pf_py_pattern))
+
+        for p in dir_candidates:
+            if os.path.exists(p):
+                # Ensure it's not a store redirection dummy (which has 0 bytes or fails execution)
+                if os.path.getsize(p) == 0:
+                    continue
+                try:
+                    subprocess.check_call([p, "--version"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    python_executable_path = p
+                    return p
+                except Exception:
+                    continue
+
+    python_executable_path = "python3" if sys.platform != "win32" else "python"
+    return python_executable_path
 
 def open_file_cross_platform(path):
     try:
@@ -200,7 +280,6 @@ def update_panel_height(inner_frame):
     canvas.tag_lower("bg_rect")
 
 julia_executable_path = "julia"
-
 def check_julia_installed():
     global julia_executable_path
     
@@ -319,7 +398,7 @@ def install_python_via_winget():
         messagebox.showinfo(
             "Installing Python",
             "Python 3.13 installation has started in the background.\n\n"
-            "Please allow 1-2 minutes for it to complete. A UAC authorization prompt may appear."
+            "Please allow 1-2 minutes for it to complete. A Windows administrator authorization prompt (User Account Control) may appear in your taskbar. Please click 'Yes' to allow the installation to proceed."
         )
 
         # Install Python 3.13 via winget, ensuring it is added to PATH
@@ -355,7 +434,7 @@ def install_julia_via_winget():
         messagebox.showinfo(
             "Installing Julia",
             "Julia installation has started in the background.\n\n"
-            "Please allow 1-2 minutes for it to complete. A UAC authorization prompt may appear."
+            "Please allow 1-2 minutes for it to complete. A Windows administrator authorization prompt (User Account Control) may appear in your taskbar. Please click 'Yes' to allow the installation to proceed."
         )
 
         # Run winget installer
@@ -834,16 +913,31 @@ def main():
         if sys.platform == "win32":
             success = install_python_via_winget()
             if success:
-                messagebox.showinfo(
-                    "Restart Required",
-                    "Python installation was successfully initiated in the background.\n\n"
-                    "Please close and restart this launcher so it can inherit the updated Windows system PATH."
-                )
+                # Re-check python on-the-fly without requiring immediate restart
+                py_cmd = get_python_cmd()
+                try:
+                    subprocess.check_call(
+                        [py_cmd, "--version"],
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL
+                    )
+                    python_found = True
+                except Exception:
+                    python_found = False
+
+                if not python_found:
+                    messagebox.showinfo(
+                        "Restart Required",
+                        "Python installation was successfully initiated in the background.\n\n"
+                        "Please close and restart this launcher so it can inherit the updated Windows system PATH."
+                    )
+                    return
             else:
                 messagebox.showwarning(
                     "Python Missing",
                     "Python is required to run the solver. The launcher will now exit."
                 )
+                return
         elif sys.platform == "darwin":
             messagebox.showwarning(
                 "Python Missing",
@@ -853,6 +947,7 @@ def main():
                 "or install it via Homebrew:\n"
                 "brew install python"
             )
+            return
         else:
             messagebox.showwarning(
                 "Python Missing",
@@ -860,7 +955,7 @@ def main():
                 "Python is required to run the solver. Please install Python 3.10+ and python3-tk using your system's package manager:\n"
                 "e.g., sudo apt install python3 python3-pip python3-tk"
             )
-        return
+            return
 
     script_dir = os.path.dirname(os.path.realpath(sys.argv[0]))
     solver_py = os.path.join(script_dir, "kemeny_solver.py")
@@ -878,12 +973,14 @@ def main():
         if sys.platform == "win32":
             success = install_julia_via_winget()
             if success:
-                messagebox.showinfo(
-                    "Restart Required",
-                    "Julia installation was successfully initiated in the background.\n\n"
-                    "Please close and restart this launcher so it can inherit the updated Windows system PATH."
-                )
-                return
+                # Re-check julia on-the-fly without requiring immediate restart
+                if not check_julia_installed():
+                    messagebox.showinfo(
+                        "Restart Required",
+                        "Julia installation was successfully initiated in the background.\n\n"
+                        "Please close and restart this launcher so it can inherit the updated Windows system PATH."
+                    )
+                    return
             else:
                 messagebox.showwarning(
                     "Julia Missing",
