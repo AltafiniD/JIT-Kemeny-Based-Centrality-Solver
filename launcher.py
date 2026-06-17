@@ -279,15 +279,7 @@ def update_panel_height(inner_frame):
     )
     canvas.tag_lower("bg_rect")
 
-<<<<<<< HEAD
 julia_executable_path = "julia"
-=======
-<<<<<<< HEAD
-julia_executable_path = "julia"
-
-=======
->>>>>>> bd9d32ccca8d0a6082d150da69523d2b41f96084
->>>>>>> c353d3c95a7846ecc9c0e8fc531546ef3b420b79
 def check_julia_installed():
     global julia_executable_path
     
@@ -817,15 +809,7 @@ def create_gui(script_dir):
             root.after(0, lambda: status_val.configure(text="Instantiating Julia modules..."))
             try:
                 subprocess.check_call(
-<<<<<<< HEAD
                     [julia_executable_path, "--project=" + script_dir, "-e", "using Pkg; Pkg.instantiate(); Pkg.precompile()"],
-=======
-<<<<<<< HEAD
-                    [julia_executable_path, "--project=" + script_dir, "-e", "using Pkg; Pkg.instantiate(); Pkg.precompile()"],
-=======
-                    ["julia", "--project=" + script_dir, "-e", "using Pkg; Pkg.instantiate(); Pkg.precompile()"],
->>>>>>> bd9d32ccca8d0a6082d150da69523d2b41f96084
->>>>>>> c353d3c95a7846ecc9c0e8fc531546ef3b420b79
                     stdout=subprocess.DEVNULL,
                     stderr=subprocess.DEVNULL,
                     creationflags=creation_flags
@@ -839,14 +823,7 @@ def create_gui(script_dir):
                 py_cmd = get_python_cmd()
                 env = os.environ.copy()
                 env["JIT_LAUNCHER_PID"] = str(os.getpid())
-<<<<<<< HEAD
                 env["JULIA_EXECUTABLE_PATH"] = julia_executable_path
-=======
-<<<<<<< HEAD
-                env["JULIA_EXECUTABLE_PATH"] = julia_executable_path
-=======
->>>>>>> bd9d32ccca8d0a6082d150da69523d2b41f96084
->>>>>>> c353d3c95a7846ecc9c0e8fc531546ef3b420b79
                 server_process = subprocess.Popen(
                     [py_cmd, "-u", solver_py, "--gui"],
                     stdout=subprocess.PIPE,
