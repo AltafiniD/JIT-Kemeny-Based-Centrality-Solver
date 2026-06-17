@@ -835,10 +835,11 @@ class DependencyWizard:
         
         self.root = tk.Tk()
         self.root.title("KBC Solver Setup Wizard")
+        self.root.attributes("-topmost", True)
         
         # Center the window
         window_width = 520
-        window_height = 420
+        window_height = 480
         screen_width = self.root.winfo_screenwidth()
         screen_height = self.root.winfo_screenheight()
         pos_x = (screen_width - window_width) // 2
@@ -892,7 +893,7 @@ class DependencyWizard:
         # Status rows list
         self.rows = {}
         self.add_status_row(panel, "python", "Python 3.13 Environment")
-        self.add_status_row(panel, "julia", "Julia Calculation Engine")
+        self.add_status_row(panel, "julia", "Julia Programming Language")
         self.add_status_row(panel, "deps", "Python Spatial Packages (pandas, geopandas, etc.)")
         
         # Log Label
@@ -905,22 +906,32 @@ class DependencyWizard:
         )
         self.log_lbl.pack(anchor="w", padx=24, pady=(16, 4))
         
-        # Progressbar
-        self.progress = ttk.Progressbar(self.root, orient="horizontal", mode="determinate")
-        self.progress.pack(fill="x", padx=24, pady=4)
-        self.progress["value"] = 0
-        
-        # Buttons Frame
-        btn_frame = tk.Frame(self.root, bg="#020617")
-        btn_frame.pack(fill="x", padx=24, pady=(20, 24), side="bottom")
-        
-        # ttk styles for buttons
+        # ttk styles for buttons and progressbar
         style = ttk.Style()
         style.theme_use("clam")
         style.configure("Wizard.Accent.TButton", background="#0ea5e9", foreground="white", font=("Segoe UI", 9, "bold"), borderwidth=0, relief="flat", bordercolor="#0ea5e9", lightcolor="#0ea5e9", darkcolor="#0ea5e9")
         style.map("Wizard.Accent.TButton", background=[("active", "#0284c7"), ("disabled", "#101322")], foreground=[("disabled", "#5c5f78")])
         style.configure("Wizard.Neutral.TButton", background="#1e293b", foreground="white", font=("Segoe UI", 9, "bold"), borderwidth=0, relief="flat", bordercolor="#1e293b", lightcolor="#1e293b", darkcolor="#1e293b")
         style.map("Wizard.Neutral.TButton", background=[("active", "#334155")])
+        
+        style.configure(
+            "Wizard.Horizontal.TProgressbar",
+            troughcolor="#070b1c",
+            bordercolor="#111525",
+            background="#0ea5e9",
+            lightcolor="#0ea5e9",
+            darkcolor="#0ea5e9",
+            thickness=12
+        )
+        
+        # Progressbar
+        self.progress = ttk.Progressbar(self.root, orient="horizontal", mode="determinate", style="Wizard.Horizontal.TProgressbar")
+        self.progress.pack(fill="x", padx=24, pady=4)
+        self.progress["value"] = 0
+        
+        # Buttons Frame
+        btn_frame = tk.Frame(self.root, bg="#020617")
+        btn_frame.pack(fill="x", padx=24, pady=(20, 24), side="bottom")
         
         self.btn_action = ttk.Button(btn_frame, text="Install Dependencies", style="Wizard.Accent.TButton", width=22, command=self.start_install)
         self.btn_action.pack(side="left")
