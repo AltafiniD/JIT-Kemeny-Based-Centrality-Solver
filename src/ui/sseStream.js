@@ -77,10 +77,16 @@ export function startLogsStream() {
                     <span class="log-text tick">${l.text}</span>
                 `;
             } else {
+                let textColor = 'inherit';
+                if (l.level === 'ERROR') {
+                    textColor = 'var(--error)';
+                } else if (l.level === 'WARN' || l.level === 'WARNING') {
+                    textColor = 'var(--warn)';
+                }
                 lineDiv.innerHTML = `
                     <span class="log-ts">${l.ts}</span>
                     <span class="log-level ${l.level}">${l.level}</span>
-                    <span class="log-text" style="color: ${l.level === 'ERROR' ? 'var(--error)' : 'inherit'}">${l.text}</span>
+                    <span class="log-text" style="color: ${textColor}">${l.text}</span>
                 `;
             }
 

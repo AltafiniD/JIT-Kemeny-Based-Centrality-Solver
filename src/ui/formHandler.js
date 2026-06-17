@@ -41,18 +41,35 @@ document.addEventListener("DOMContentLoaded", () => {
                     return;
                 }
 
-                const formData = new FormData();
-                state.selectedFiles.forEach(file => {
-                    formData.append("files", file); // Send under "files" array
-                });
-                formData.append("use_reduction", useReduction);
-                formData.append("reg", regFactor);
-                formData.append("normalize", normalizeVal);
+                const allHavePaths = state.selectedFiles.every(f => f.path);
+                if (allHavePaths) {
+                    const pathVal = state.selectedFiles.map(f => f.path).join(";");
+                    const params = {
+                        input_file: pathVal,
+                        use_reduction: useReduction,
+                        reg: regFactor,
+                        normalize: normalizeVal
+                    };
 
-                requestPromise = fetch("/run", {
-                    method: "POST",
-                    body: formData
-                });
+                    requestPromise = fetch("/run", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify(params)
+                    });
+                } else {
+                    const formData = new FormData();
+                    state.selectedFiles.forEach(file => {
+                        formData.append("files", file); // Send under "files" array
+                    });
+                    formData.append("use_reduction", useReduction);
+                    formData.append("reg", regFactor);
+                    formData.append("normalize", normalizeVal);
+
+                    requestPromise = fetch("/run", {
+                        method: "POST",
+                        body: formData
+                    });
+                }
             }
 
             const submitBtn = document.getElementById("submit-btn");

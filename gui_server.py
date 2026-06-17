@@ -6,6 +6,18 @@ Handles HTTP endpoints, SSE log streaming, and calls the core pipeline function.
 
 import os
 import sys
+
+# Enable Windows DPI awareness to eliminate native file dialog blurriness on high-DPI displays
+if sys.platform == "win32":
+    try:
+        import ctypes
+        ctypes.windll.shcore.SetProcessDpiAwareness(2) # PROCESS_PER_MONITOR_DPI_AWARE
+    except Exception:
+        try:
+            ctypes.windll.user32.SetProcessDPIAware()
+        except Exception:
+            pass
+
 import json
 import email
 import time
@@ -17,6 +29,15 @@ from socketserver import ThreadingMixIn
 
 class ThreadingHTTPServer(ThreadingMixIn, HTTPServer):
     daemon_threads = True
+
+def get_server_base_dir():
+    """Return the directory that contains the solver's data files (datasets/, outputs/, etc.).
+    Works correctly whether run as a plain .py script or a frozen PyInstaller executable."""
+    # When frozen by PyInstaller, sys.argv[0] is the .exe path; __file__ points to _MEIPASS temp dir
+    if getattr(sys, "frozen", False):
+        return os.path.dirname(os.path.realpath(sys.argv[0]))
+    return os.path.dirname(os.path.realpath(__file__))
+
 
 # Import spatial libraries safely for type-checks if needed
 try:
@@ -92,6 +113,7 @@ class KemenyGUIHandler(BaseHTTPRequestHandler):
             self.send_header("Content-Type", "text/event-stream")
             self.send_header("Cache-Control", "no-cache")
             self.send_header("Connection", "keep-alive")
+            self.send_header("Access-Control-Allow-Origin", f"http://127.0.0.1:{self.server.server_address[1]}")
             self.end_headers()
             
             last_idx = 0
@@ -133,7 +155,8 @@ class KemenyGUIHandler(BaseHTTPRequestHandler):
                         try:
                             self.wfile.write(f"data: {json.dumps(data)}\n\n".encode("utf-8"))
                             self.wfile.flush()
-                        except Exception:
+                        except Exception as e:
+                            print(f"[DEBUG] SSE write failed: {e}", file=sys.stderr)
                             break
                     last_idx = len(lines)
                     last_progress = current_progress
@@ -153,7 +176,8 @@ class KemenyGUIHandler(BaseHTTPRequestHandler):
                     try:
                         self.wfile.write(f"data: {json.dumps(data)}\n\n".encode("utf-8"))
                         self.wfile.flush()
-                    except Exception:
+                    except Exception as e:
+                        print(f"[DEBUG] SSE status write failed: {e}", file=sys.stderr)
                         break
                     last_progress = current_progress
                     last_sub_label = sub_label
@@ -172,81 +196,198 @@ class KemenyGUIHandler(BaseHTTPRequestHandler):
                     try:
                         self.wfile.write(b": keep-alive\n\n")
                         self.wfile.flush()
-                    except Exception:
-                        # Connection closed by client
+                    except Exception as e:
+                        print(f"[DEBUG] SSE heartbeat failed: {e}", file=sys.stderr)
                         return
                     last_heartbeat_time = now
                     
         # 2. Serve Premium Embedded Web App from separate index.html
         elif path in ("/", "/index.html"):
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.end_headers()
-            html_path = os.path.join(os.path.dirname(os.path.realpath(__file__)), "index.html")
+            html_path = os.path.join(get_server_base_dir(), "index.html")
             try:
                 with open(html_path, "r", encoding="utf-8") as f:
-                    self.wfile.write(f.read().encode("utf-8"))
+                    content = f.read().encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(content)))
+                self.send_header("Access-Control-Allow-Origin", f"http://127.0.0.1:{self.server.server_address[1]}")
+                self.end_headers()
+                self.wfile.write(content)
             except Exception as e:
+                print(f"[ERROR] Failed to serve index.html: {e}", file=sys.stderr)
                 err_msg = f"<html><body><h1>Error reading index.html</h1><p>{e}</p></body></html>"
-                self.wfile.write(err_msg.encode("utf-8"))
+                err_content = err_msg.encode("utf-8")
+                self.send_response(500)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(err_content)))
+                self.send_header("Access-Control-Allow-Origin", f"http://127.0.0.1:{self.server.server_address[1]}")
+                self.end_headers()
+                self.wfile.write(err_content)
                 
         # 2b. Serve JavaScript modules and CSS stylesheets from /src/ directory securely
         elif path.startswith("/src/") and (path.endswith(".js") or path.endswith(".css")):
-            base_dir = os.path.dirname(os.path.realpath(__file__))
-            src_dir = os.path.join(base_dir, "src")
-            requested_file = os.path.basename(path)
-            file_path = os.path.join(src_dir, requested_file)
+            base_dir = get_server_base_dir()
+            clean_path = path.lstrip("/")
+            file_path = os.path.join(base_dir, clean_path)
+            
+            # Fallback to search inside src/ui/ directly if path is flat (e.g. /src/state.js)
+            if not os.path.exists(file_path):
+                requested_file = os.path.basename(path)
+                file_path = os.path.join(base_dir, "src", "ui", requested_file)
             
             if os.path.exists(file_path):
-                self.send_response(200)
-                mime = "application/javascript; charset=utf-8" if path.endswith(".js") else "text/css; charset=utf-8"
-                self.send_header("Content-Type", mime)
-                self.end_headers()
                 try:
                     with open(file_path, "r", encoding="utf-8") as f:
-                        self.wfile.write(f.read().encode("utf-8"))
-                except Exception:
-                    pass
+                        content = f.read().encode("utf-8")
+                    self.send_response(200)
+                    mime = "application/javascript; charset=utf-8" if path.endswith(".js") else "text/css; charset=utf-8"
+                    self.send_header("Content-Type", mime)
+                    self.send_header("Content-Length", str(len(content)))
+                    self.send_header("Access-Control-Allow-Origin", f"http://127.0.0.1:{self.server.server_address[1]}")
+                    self.end_headers()
+                    self.wfile.write(content)
+                except Exception as e:
+                    print(f"[ERROR] Failed to serve static file {file_path}: {e}", file=sys.stderr)
+                    self.send_response(500)
+                    self.send_header("Access-Control-Allow-Origin", f"http://127.0.0.1:{self.server.server_address[1]}")
+                    self.end_headers()
             else:
                 self.send_response(404)
+                self.send_header("Access-Control-Allow-Origin", f"http://127.0.0.1:{self.server.server_address[1]}")
                 self.end_headers()
                 
         # 3. Serve the Julia logo SVG asset dynamically from the solver root
         elif path == "/Julia Programming Language.svg":
-            svg_path = os.path.join(os.path.dirname(os.path.realpath(__file__)), "Julia Programming Language.svg")
+            svg_path = os.path.join(get_server_base_dir(), "Julia Programming Language.svg")
             if os.path.exists(svg_path):
-                self.send_response(200)
-                self.send_header("Content-Type", "image/svg+xml; charset=utf-8")
-                self.end_headers()
                 try:
                     with open(svg_path, "r", encoding="utf-8") as f:
-                        self.wfile.write(f.read().encode("utf-8"))
-                except Exception:
-                    pass
+                        content = f.read().encode("utf-8")
+                    self.send_response(200)
+                    self.send_header("Content-Type", "image/svg+xml; charset=utf-8")
+                    self.send_header("Content-Length", str(len(content)))
+                    self.send_header("Access-Control-Allow-Origin", f"http://127.0.0.1:{self.server.server_address[1]}")
+                    self.end_headers()
+                    self.wfile.write(content)
+                except Exception as e:
+                    print(f"[ERROR] Failed to serve SVG logo: {e}", file=sys.stderr)
+                    self.send_response(500)
+                    self.send_header("Access-Control-Allow-Origin", f"http://127.0.0.1:{self.server.server_address[1]}")
+                    self.end_headers()
             else:
                 self.send_response(404)
+                self.send_header("Access-Control-Allow-Origin", f"http://127.0.0.1:{self.server.server_address[1]}")
                 self.end_headers()
-
+ 
         # 4. Serve the Julia logo PNG as a fallback asset
         elif path == "/Julia Programming Language.png":
-            png_path = os.path.join(os.path.dirname(os.path.realpath(__file__)), "Julia Programming Language.png")
+            png_path = os.path.join(get_server_base_dir(), "Julia Programming Language.png")
             if os.path.exists(png_path):
-                self.send_response(200)
-                self.send_header("Content-Type", "image/png")
-                self.end_headers()
                 try:
                     with open(png_path, "rb") as f:
-                        self.wfile.write(f.read())
-                except Exception:
-                    pass
+                        content = f.read()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "image/png")
+                    self.send_header("Content-Length", str(len(content)))
+                    self.send_header("Access-Control-Allow-Origin", f"http://127.0.0.1:{self.server.server_address[1]}")
+                    self.end_headers()
+                    self.wfile.write(content)
+                except Exception as e:
+                    print(f"[ERROR] Failed to serve PNG logo: {e}", file=sys.stderr)
+                    self.send_response(500)
+                    self.send_header("Access-Control-Allow-Origin", f"http://127.0.0.1:{self.server.server_address[1]}")
+                    self.end_headers()
             else:
                 self.send_response(404)
+                self.send_header("Access-Control-Allow-Origin", f"http://127.0.0.1:{self.server.server_address[1]}")
                 self.end_headers()
             
+        # 5. Open outputs folder in file explorer
+        elif path == "/open_outputs":
+            outputs_dir = os.path.join(get_server_base_dir(), "outputs")
+            os.makedirs(outputs_dir, exist_ok=True)
+            status = "success"
+            error = None
+            try:
+                if sys.platform == "win32":
+                    os.startfile(outputs_dir)
+                elif sys.platform == "darwin":
+                    import subprocess
+                    subprocess.Popen(["open", outputs_dir])
+                else: # linux or other Unix
+                    import subprocess
+                    subprocess.Popen(["xdg-open", outputs_dir])
+            except Exception as e:
+                status = "failed"
+                error = str(e)
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Access-Control-Allow-Origin", f"http://127.0.0.1:{self.server.server_address[1]}")
+            self.end_headers()
+            self.wfile.write(json.dumps({"status": status, "error": error}).encode("utf-8"))
+
+        # 6. Open native Tkinter file picker landing in the datasets/ folder
+        elif path == "/select_files":
+            files_data = []
+            success = True
+            error = None
+            try:
+                import tkinter as tk
+                from tkinter import filedialog
+
+                root = tk.Tk()
+                root.withdraw()
+                root.attributes("-topmost", True)
+
+                datasets_dir = os.path.join(get_server_base_dir(), "datasets")
+                os.makedirs(datasets_dir, exist_ok=True)
+
+                # Normalize path and use forward slashes for Tkinter compatibility
+                init_dir = os.path.normpath(datasets_dir).replace('\\', '/')
+
+                file_paths = filedialog.askopenfilenames(
+                    initialdir=init_dir,
+                    title="Select Spatial Network Files",
+                    filetypes=[("Spatial Files", "*.gpkg *.geojson *.geoparquet *.parquet *.csv"), ("All Files", "*.*")]
+                )
+                root.destroy()
+
+                for p in file_paths:
+                    if os.path.exists(p):
+                        files_data.append({
+                            "name": os.path.basename(p),
+                            "path": os.path.abspath(p),
+                            "size": os.path.getsize(p)
+                        })
+            except Exception as e:
+                print(f"[WARN] Local filedialog failed: {e}", file=sys.stderr)
+                success = False
+                error = str(e)
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Access-Control-Allow-Origin", f"http://127.0.0.1:{self.server.server_address[1]}")
+            self.end_headers()
+            self.wfile.write(json.dumps({"files": files_data, "success": success, "error": error}).encode("utf-8"))
+
+        elif path == "/shutdown":
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Access-Control-Allow-Origin", f"http://127.0.0.1:{self.server.server_address[1]}")
+            self.end_headers()
+            self.wfile.write(json.dumps({"status": "shutdown"}).encode("utf-8"))
+            self.wfile.flush()
+            
+            def perform_shutdown():
+                time.sleep(0.3)
+                print("KBC Solver GUI > Received shutdown request. Exiting.")
+                os._exit(0)
+            threading.Thread(target=perform_shutdown).start()
+
         else:
             self.send_response(404)
+            self.send_header("Access-Control-Allow-Origin", f"http://127.0.0.1:{self.server.server_address[1]}")
             self.end_headers()
-
+ 
     def do_POST(self):
         parsed = urlparse(self.path)
         if parsed.path == "/run":
@@ -254,6 +395,7 @@ class KemenyGUIHandler(BaseHTTPRequestHandler):
             input_files = []
             use_reduction = False
             normalize = False
+            ALLOWED_EXTENSIONS = {".csv", ".gpkg", ".geojson", ".geoparquet", ".parquet"}
             
             if "multipart/form-data" in content_type:
                 content_length = int(self.headers["Content-Length"])
@@ -263,6 +405,7 @@ class KemenyGUIHandler(BaseHTTPRequestHandler):
                 if len(boundary_parts) < 2:
                     self.send_response(400)
                     self.send_header("Content-Type", "application/json")
+                    self.send_header("Access-Control-Allow-Origin", f"http://127.0.0.1:{self.server.server_address[1]}")
                     self.end_headers()
                     self.wfile.write(json.dumps({"error": "Invalid multipart boundary"}).encode("utf-8"))
                     return
@@ -296,6 +439,17 @@ class KemenyGUIHandler(BaseHTTPRequestHandler):
                     filename = filename_match.group(1) if filename_match else None
                     
                     if filename:
+                        # Prevent Path Traversal (H1) and clean the name
+                        filename = os.path.basename(filename.replace("\\", "/"))
+                        _, ext = os.path.splitext(filename.lower())
+                        # Validate file extension (M1)
+                        if ext not in ALLOWED_EXTENSIONS:
+                            self.send_response(400)
+                            self.send_header("Content-Type", "application/json")
+                            self.send_header("Access-Control-Allow-Origin", f"http://127.0.0.1:{self.server.server_address[1]}")
+                            self.end_headers()
+                            self.wfile.write(json.dumps({"error": f"File type '{ext}' not allowed. Supported formats: GPKG, GeoJSON, Parquet, CSV."}).encode("utf-8"))
+                            return
                         uploaded_files.append((filename, content_bytes))
                     elif name:
                         val = content_bytes.decode("utf-8", errors="ignore").strip()
@@ -309,22 +463,32 @@ class KemenyGUIHandler(BaseHTTPRequestHandler):
                     reg = 1e-8
                 input_file_path = params.get("input_file_path", "").strip()
                 
-                uploads_dir = os.path.join(os.path.dirname(os.path.realpath(__file__)), "uploads")
-                os.makedirs(uploads_dir, exist_ok=True)
+                datasets_dir = os.path.join(get_server_base_dir(), "datasets")
+                os.makedirs(datasets_dir, exist_ok=True)
                 
                 if uploaded_files:
                     for filename, file_content in uploaded_files:
-                        target_input_path = os.path.join(uploads_dir, filename)
+                        target_input_path = os.path.join(datasets_dir, filename)
                         with open(target_input_path, "wb") as f:
                             f.write(file_content)
                         input_files.append(target_input_path)
                 elif input_file_path:
                     # Support multiple files separated by semicolon/comma in path mode
                     paths = [p.strip() for p in input_file_path.replace(",", ";").split(";") if p.strip()]
-                    input_files = [p for p in paths if os.path.exists(p)]
+                    base_dir = get_server_base_dir()
+                    real_base = os.path.realpath(base_dir)
+                    for p in paths:
+                        if os.path.exists(p):
+                            real_p = os.path.realpath(p)
+                            # Sandbox validation (H2)
+                            if real_p.startswith(real_base):
+                                input_files.append(real_p)
+                            else:
+                                print(f"[WARN] Path blocked (outside workspace sandbox): {p}", file=sys.stderr)
                 else:
                     self.send_response(400)
                     self.send_header("Content-Type", "application/json")
+                    self.send_header("Access-Control-Allow-Origin", f"http://127.0.0.1:{self.server.server_address[1]}")
                     self.end_headers()
                     self.wfile.write(json.dumps({"error": "No files uploaded and no paths specified."}).encode("utf-8"))
                     return
@@ -344,17 +508,27 @@ class KemenyGUIHandler(BaseHTTPRequestHandler):
                 
                 if input_file_path:
                     paths = [p.strip() for p in input_file_path.replace(",", ";").split(";") if p.strip()]
-                    input_files = [p for p in paths if os.path.exists(p)]
-
+                    base_dir = get_server_base_dir()
+                    real_base = os.path.realpath(base_dir)
+                    for p in paths:
+                        if os.path.exists(p):
+                            real_p = os.path.realpath(p)
+                            # Sandbox validation (H2)
+                            if real_p.startswith(real_base):
+                                input_files.append(real_p)
+                            else:
+                                print(f"[WARN] Path blocked (outside workspace sandbox): {p}", file=sys.stderr)
+ 
             # Validate at least one file was found
             if not input_files:
                 self.send_response(400)
                 self.send_header("Content-Type", "application/json")
+                self.send_header("Access-Control-Allow-Origin", f"http://127.0.0.1:{self.server.server_address[1]}")
                 self.end_headers()
-                self.wfile.write(json.dumps({"error": "No valid existing files found to process."}).encode("utf-8"))
+                self.wfile.write(json.dumps({"error": "No valid existing files found to process inside the sandbox."}).encode("utf-8"))
                 return
- 
-            outputs_dir = os.path.join(os.path.dirname(os.path.realpath(__file__)), "outputs")
+  
+            outputs_dir = os.path.join(get_server_base_dir(), "outputs")
             os.makedirs(outputs_dir, exist_ok=True)
             total_files = len(input_files)
             
@@ -450,15 +624,16 @@ class KemenyGUIHandler(BaseHTTPRequestHandler):
                 
                 summary_msg = f"Batch finished: {completed_count} Succeeded, {failed_count} Failed."
                 add_gui_log(summary_msg, is_new_phase=True, phase="DONE")
- 
+  
             thread = threading.Thread(target=bg_runner)
             thread.start()
             
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
+            self.send_header("Access-Control-Allow-Origin", f"http://127.0.0.1:{self.server.server_address[1]}")
             self.end_headers()
             self.wfile.write(json.dumps({"status": "launched", "total_files": total_files}).encode("utf-8"))
- 
+  
         elif parsed.path == "/reset":
             with state_lock:
                 gui_state["should_cancel"] = True
@@ -472,40 +647,85 @@ class KemenyGUIHandler(BaseHTTPRequestHandler):
                 gui_state["files_status"] = {}
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
+            self.send_header("Access-Control-Allow-Origin", f"http://127.0.0.1:{self.server.server_address[1]}")
             self.end_headers()
             self.wfile.write(json.dumps({"status": "reset"}).encode("utf-8"))
             
-        elif parsed.path == "/open_outputs":
-            outputs_dir = os.path.join(os.path.dirname(os.path.realpath(__file__)), "outputs")
-            os.makedirs(outputs_dir, exist_ok=True)
-            status = "success"
-            error = None
-            try:
-                if sys.platform == "win32":
-                    os.startfile(outputs_dir)
-                elif sys.platform == "darwin":
-                    import subprocess
-                    subprocess.Popen(["open", outputs_dir])
-                else: # linux or other Unix
-                    import subprocess
-                    subprocess.Popen(["xdg-open", outputs_dir])
-            except Exception as e:
-                status = "failed"
-                error = str(e)
-                
+        elif parsed.path == "/shutdown":
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
+            self.send_header("Access-Control-Allow-Origin", f"http://127.0.0.1:{self.server.server_address[1]}")
             self.end_headers()
-            self.wfile.write(json.dumps({"status": status, "error": error}).encode("utf-8"))
+            self.wfile.write(json.dumps({"status": "shutdown"}).encode("utf-8"))
+            self.wfile.flush()
+            
+            def perform_shutdown():
+                time.sleep(0.3)
+                print("KBC Solver GUI > Received shutdown request. Exiting.")
+                os._exit(0)
+            threading.Thread(target=perform_shutdown).start()
             
         else:
             self.send_response(404)
+            self.send_header("Access-Control-Allow-Origin", f"http://127.0.0.1:{self.server.server_address[1]}")
             self.end_headers()
+ 
+def is_process_running(pid):
+    if pid <= 0:
+        return False
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+            STILL_ACTIVE = 259
+            handle = ctypes.windll.kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+            if not handle:
+                return False
+            exit_code = ctypes.c_ulong()
+            ctypes.windll.kernel32.GetExitCodeProcess(handle, ctypes.byref(exit_code))
+            ctypes.windll.kernel32.CloseHandle(handle)
+            return exit_code.value == STILL_ACTIVE
+        except Exception:
+            return False
+    else:
+        try:
+            os.kill(pid, 0)
+            return True
+        except OSError:
+            return False
+
+def clear_orphaned_server(port):
+    try:
+        import urllib.request
+        req = urllib.request.Request(f"http://127.0.0.1:{port}/shutdown", method="POST")
+        with urllib.request.urlopen(req, timeout=0.2) as response:
+            response.read()
+        time.sleep(0.4) # Wait for port release
+    except Exception:
+        pass
 
 def run_gui_server(port, pipeline_fn):
     global pipeline_runner_fn
     pipeline_runner_fn = pipeline_fn
     
+    # Check if a launcher PID environment variable exists to monitor launcher death
+    launcher_pid_str = os.environ.get("JIT_LAUNCHER_PID")
+    if launcher_pid_str:
+        try:
+            launcher_pid = int(launcher_pid_str)
+            def monitor_launcher():
+                while True:
+                    time.sleep(2.0)
+                    if not is_process_running(launcher_pid):
+                        print("KBC Solver GUI > Launcher parent process is dead. Exiting server.")
+                        os._exit(0)
+            threading.Thread(target=monitor_launcher, daemon=True).start()
+        except Exception:
+            pass
+
+    # Clear any orphaned server running on the target port
+    clear_orphaned_server(port)
+
     server = None
     bind_port = port
     max_attempts = 100
@@ -530,8 +750,8 @@ def run_gui_server(port, pipeline_fn):
         time.sleep(0.5)
         if sys.platform == "win32":
             import subprocess
-            # Use Windows shell start command which is highly reliable
-            subprocess.Popen(f"start {url}", shell=True)
+            # Use safe Windows cmd invocation list to avoid shell=True command injection (H3)
+            subprocess.Popen(["cmd", "/c", "start", "", url])
         else:
             webbrowser.open(url)
         

@@ -46,7 +46,7 @@ export function openOutputsFolder() {
     const btn = document.getElementById("open-outputs-btn");
     if (!btn) return;
     btn.disabled = true;
-    fetch("/open_outputs", { method: "POST" })
+    fetch("/open_outputs")
         .then(res => {
             if (!res.ok) {
                 throw new Error(`HTTP error ${res.status}`);

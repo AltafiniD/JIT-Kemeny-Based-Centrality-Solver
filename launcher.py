@@ -1,5 +1,35 @@
+# -----------------------------------------------------------------------------
+# <JIT KBC Solver: Julia-Engine | Kemeny-Based Centrality Solver>
+# Copyright (C) 2026 Diego Altafini
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU Affero General Public License as published
+# by the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU Affero General Public License for more details.
+#
+# You should have received a copy of the GNU Affero General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+# -----------------------------------------------------------------------------
+
 import os
 import sys
+
+# Enable Windows DPI awareness at the very start to eliminate font and window blurriness
+if sys.platform == "win32":
+    try:
+        import ctypes
+        ctypes.windll.shcore.SetProcessDpiAwareness(2) # PROCESS_PER_MONITOR_DPI_AWARE
+    except Exception:
+        try:
+            ctypes.windll.user32.SetProcessDPIAware()
+        except Exception:
+            pass
+
 import time
 import subprocess
 import threading
@@ -11,6 +41,36 @@ from tkinter import ttk, messagebox
 server_process = None
 server_port = 8000
 running = True
+
+def get_python_cmd():
+    # If bundled, sys.executable is the launcher exe, not python.
+    # Otherwise, sys.executable is python itself.
+    candidates = []
+    if not getattr(sys, "frozen", False):
+        candidates.append(sys.executable)
+    candidates.extend(["python3", "python"])
+    for cmd in candidates:
+        try:
+            subprocess.check_call(
+                [cmd, "--version"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL
+            )
+            return cmd
+        except (subprocess.CalledProcessError, FileNotFoundError):
+            continue
+    return "python3" if sys.platform != "win32" else "python"
+
+def open_file_cross_platform(path):
+    try:
+        if sys.platform == "win32":
+            os.startfile(path)
+        elif sys.platform == "darwin":
+            subprocess.Popen(["open", path])
+        else:
+            subprocess.Popen(["xdg-open", path])
+    except Exception:
+        pass
 
 def resource_path(relative_path):
     base_paths = []
@@ -31,15 +91,253 @@ def resource_path(relative_path):
 
     return os.path.join(base_paths[0], relative_path)
 
+def kill_process_tree(process):
+    if not process:
+        return
+    # Attempt graceful HTTP shutdown request first
+    try:
+        import urllib.request
+        req = urllib.request.Request(f"http://127.0.0.1:{server_port}/shutdown", method="POST")
+        with urllib.request.urlopen(req, timeout=0.2) as response:
+            response.read()
+        time.sleep(0.2)
+    except Exception:
+        pass
+
+    if sys.platform == "win32":
+        try:
+            subprocess.run(
+                ["taskkill", "/F", "/T", "/PID", str(process.pid)],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=False
+            )
+        except Exception:
+            try:
+                process.terminate()
+            except Exception:
+                pass
+    else:
+        try:
+            # On macOS/Linux, try to kill process and its children using pgrep and os.kill
+            pids = [str(process.pid)]
+            try:
+                children_out = subprocess.check_output(["pgrep", "-P", str(process.pid)]).decode()
+                pids.extend(children_out.strip().split())
+            except Exception:
+                pass
+            
+            for pid in pids:
+                try:
+                    import signal
+                    os.kill(int(pid), signal.SIGKILL)
+                except Exception:
+                    pass
+        except Exception:
+            try:
+                process.terminate()
+            except Exception:
+                pass
+
+def draw_rounded_rect(canvas, x1, y1, x2, y2, radius=12, **kwargs):
+    points = [
+        x1 + radius, y1,
+        x2 - radius, y1,
+        x2, y1,
+        x2, y1 + radius,
+        x2, y2 - radius,
+        x2, y2,
+        x2 - radius, y2,
+        x1 + radius, y2,
+        x1, y2,
+        x1, y2 - radius,
+        x1, y1 + radius,
+        x1, y1
+    ]
+    return canvas.create_polygon(points, **kwargs, smooth=True)
+
+def create_rounded_panel(parent, width, bg_color, border_color, radius=14):
+    canvas = tk.Canvas(parent, width=width, height=1, bg=parent["bg"], highlightthickness=0, bd=0)
+    canvas.pack(fill="x", pady=2)
+    inner_frame = tk.Frame(canvas, bg=bg_color, bd=0, highlightthickness=0)
+    window_id = canvas.create_window(8, 8, window=inner_frame, anchor="nw", width=width-16)
+    
+    # Store attributes for manual height updates
+    inner_frame.panel_width = width
+    inner_frame.panel_bg_color = bg_color
+    inner_frame.panel_border_color = border_color
+    inner_frame.panel_radius = radius
+    inner_frame.window_id = window_id
+    
+    return inner_frame
+
+def update_panel_height(inner_frame):
+    inner_frame.winfo_toplevel().update()
+    req_height = inner_frame.winfo_reqheight()
+    # Make the card canvas height fit the inner frame height with exactly 8px top and bottom padding (total 16px)
+    canvas_height = req_height + 16
+    canvas = inner_frame.master
+    canvas.configure(height=canvas_height)
+    
+    # Update the window item height to match the frame size exactly
+    canvas.itemconfig(inner_frame.window_id, height=req_height)
+    
+    # Force another update so the packer recalculates positions of cards and controls
+    inner_frame.winfo_toplevel().update()
+    
+    canvas.delete("bg_rect")
+    draw_rounded_rect(
+        canvas, 
+        1, 1, 
+        inner_frame.panel_width-2, 
+        canvas_height-2, 
+        inner_frame.panel_radius, 
+        fill=inner_frame.panel_bg_color, 
+        outline=inner_frame.panel_border_color, 
+        width=1, 
+        tags="bg_rect"
+    )
+    canvas.tag_lower("bg_rect")
+
+julia_executable_path = "julia"
+
 def check_julia_installed():
+    global julia_executable_path
+    
+    # 1. Try resolving using 'where' (Windows) or 'which' (Unix) to get the absolute path
+    if sys.platform == "win32":
+        try:
+            # Run 'where julia' to resolve shims/PATH
+            out = subprocess.check_output("where julia", shell=True, text=True, stderr=subprocess.DEVNULL)
+            paths = [p.strip() for p in out.split('\n') if p.strip()]
+            for p in paths:
+                if os.path.exists(p):
+                    subprocess.check_call([p, "--version"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    julia_executable_path = p
+                    return True
+        except Exception:
+            pass
+    else:
+        try:
+            out = subprocess.check_output(["which", "julia"], text=True, stderr=subprocess.DEVNULL)
+            p = out.strip()
+            if os.path.exists(p):
+                subprocess.check_call([p, "--version"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                julia_executable_path = p
+                return True
+        except Exception:
+            pass
+
+    # 2. Try direct call via shell
     try:
         subprocess.check_call(
-            ["julia", "--version"],
+            "julia --version",
+            shell=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL
+        )
+        julia_executable_path = "julia"
+        return True
+    except Exception:
+        pass
+
+    # 3. Fallback search in standard directories (including scanning all C:\Users profiles)
+    if sys.platform == "win32":
+        import glob
+        local_appdata = os.environ.get("LOCALAPPDATA", "")
+        program_files = os.environ.get("ProgramFiles", "")
+        
+        candidates = []
+        # Scan all user directories under C:\Users (handles elevated admin account mismatches)
+        try:
+            for user_dir in glob.glob("C:\\Users\\*"):
+                if os.path.basename(user_dir).lower() in ("all users", "default", "default user", "public", "desktop.ini"):
+                    continue
+                candidates.append(os.path.join(user_dir, ".juliaup", "bin", "julia.exe"))
+                candidates.append(os.path.join(user_dir, "AppData", "Local", "Microsoft", "WindowsApps", "julia.exe"))
+                local_julia_pattern = os.path.join(user_dir, "AppData", "Local", "Programs", "Julia-*", "bin", "julia.exe")
+                candidates.extend(glob.glob(local_julia_pattern))
+        except Exception:
+            pass
+
+        # Also add default paths from environment variables
+        if local_appdata:
+            candidates.append(os.path.join(local_appdata, "Microsoft", "WindowsApps", "julia.exe"))
+            local_julia_pattern = os.path.join(local_appdata, "Programs", "Julia-*", "bin", "julia.exe")
+            candidates.extend(glob.glob(local_julia_pattern))
+        if program_files:
+            pf_julia_pattern = os.path.join(program_files, "Julia-*", "bin", "julia.exe")
+            candidates.extend(glob.glob(pf_julia_pattern))
+            candidates.append(os.path.join(program_files, "Julia", "bin", "julia.exe"))
+
+        for path in candidates:
+            if os.path.exists(path):
+                try:
+                    subprocess.check_call(
+                        [path, "--version"],
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL
+                    )
+                    julia_executable_path = path
+                    return True
+                except Exception:
+                    continue
+                    
+    elif sys.platform == "darwin":
+        import glob
+        candidates = [
+            "/usr/local/bin/julia",
+            "/opt/homebrew/bin/julia",
+        ]
+        candidates.extend(glob.glob("/Applications/Julia-*.app/Contents/Resources/julia/bin/julia"))
+        for path in candidates:
+            if os.path.exists(path):
+                try:
+                    subprocess.check_call(
+                        [path, "--version"],
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL
+                    )
+                    julia_executable_path = path
+                    return True
+                except Exception:
+                    continue
+
+    return False
+
+def install_python_via_winget():
+    try:
+        confirm = messagebox.askyesno(
+            "Python Installer",
+            "Python was not found on your system's PATH.\n\n"
+            "Python is required to run the Kemeny Solver.\n"
+            "Would you like the launcher to install it automatically via winget?"
+        )
+        if not confirm:
+            return False
+
+        messagebox.showinfo(
+            "Installing Python",
+            "Python 3.13 installation has started in the background.\n\n"
+            "Please allow 1-2 minutes for it to complete. A UAC authorization prompt may appear."
+        )
+
+        # Install Python 3.13 via winget, ensuring it is added to PATH
+        subprocess.check_call(
+            ["winget", "install", "--id", "Python.Python.3.13", "--silent",
+             "--accept-source-agreements", "--accept-package-agreements",
+             "--override", "/quiet InstallAllUsers=1 PrependPath=1"],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL
         )
         return True
-    except (subprocess.CalledProcessError, FileNotFoundError):
+    except Exception as e:
+        messagebox.showerror(
+            "Python Installation Failed",
+            f"Failed to install Python automatically:\n{e}\n\n"
+            "Please install Python 3.10+ manually from https://www.python.org/downloads/\n"
+            "and ensure 'Add Python to PATH' is checked during installation."
+        )
         return False
 
 def install_julia_via_winget():
@@ -76,9 +374,10 @@ def install_julia_via_winget():
         return False
 
 def check_python_dependencies(requirements_path):
+    py_cmd = get_python_cmd()
     try:
         subprocess.check_call(
-            ["python", "-c", "import geopandas, pandas, shapely, pyarrow"],
+            [py_cmd, "-c", "import geopandas, pandas, shapely, pyarrow"],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL
         )
@@ -87,9 +386,10 @@ def check_python_dependencies(requirements_path):
         return False
 
 def install_dependencies(requirements_path):
+    py_cmd = get_python_cmd()
     try:
         subprocess.check_call(
-            ["python", "-m", "pip", "install", "-r", requirements_path],
+            [py_cmd, "-m", "pip", "install", "-r", requirements_path],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL
         )
@@ -102,7 +402,15 @@ def create_gui(script_dir):
     
     root = tk.Tk()
     root.title("JIT KBC Solver Launcher")
-    root.geometry("520x360")
+    
+    # Center the window on the screen
+    window_width = 750
+    window_height = 800
+    screen_width = root.winfo_screenwidth()
+    screen_height = root.winfo_screenheight()
+    pos_x = (screen_width - window_width) // 2
+    pos_y = (screen_height - window_height) // 2
+    root.geometry(f"{window_width}x{window_height}+{pos_x}+{pos_y}")
     root.resizable(False, False)
     
     # Enable Windows Immersive Dark Mode for the OS Title Bar
@@ -123,8 +431,8 @@ def create_gui(script_dir):
     
     # Color scheme
     bg_color = "#020617" # Matches rich dark blue
-    card_bg = "#0d1020"  # Extremely dark semi-transparent card look
-    border_color = "#1f293d"
+    card_bg = "#070b1c"  # Matches CSS --card-bg opacity mixed over #020617
+    border_color = "#111525" # Matches CSS --card-border opacity mixed over #020617
     accent = "#0ea5e9"   # Sky blue accent
     text_color = "#f3f4f6"
     muted = "#9ca3af"
@@ -136,10 +444,14 @@ def create_gui(script_dir):
     style.configure("TFrame", background=bg_color)
     
     style.configure("Title.TLabel", background=bg_color, foreground=text_color, font=("Segoe UI", 16, "bold"))
-    style.configure("Sub.TLabel", background=bg_color, foreground=accent, font=("Segoe UI", 9, "bold"))
-    style.configure("StatusLabel.TLabel", background=card_bg, foreground=muted, font=("Segoe UI", 9, "bold"))
-    style.configure("StatusVal.TLabel", background=card_bg, foreground="#f59e0b", font=("Segoe UI", 11, "bold"))
-    style.configure("Info.TLabel", background=card_bg, foreground=text_color, font=("Segoe UI", 9))
+    style.configure("Sub.TLabel", background=bg_color, foreground=muted, font=("Segoe UI", 9))
+    style.configure("StatusLabel.TLabel", background=bg_color, foreground=muted, font=("Segoe UI", 9, "bold"))
+    style.configure("StatusVal.TLabel", background=bg_color, foreground="#f59e0b", font=("Segoe UI", 9, "bold"))
+    style.configure("Info.TLabel", background=card_bg, foreground=muted, font=("Segoe UI", 9))
+    style.configure("Bullet.TLabel", background=card_bg, foreground=accent, font=("Segoe UI", 9, "bold"))
+    style.configure("SpecTitle.TLabel", background=card_bg, foreground=text_color, font=("Segoe UI", 9, "bold"))
+    style.configure("SpecDesc.TLabel", background=card_bg, foreground=muted, font=("Segoe UI", 9))
+    style.configure("CardSub.TLabel", background=card_bg, foreground=text_color, font=("Segoe UI", 9, "bold"))
     
     # Configure buttons with flat design, matching border colors to backgrounds to eliminate retro bevels
     style.configure("Accent.TButton", background=accent, foreground="white", font=("Segoe UI", 10, "bold"), borderwidth=0, relief="flat", bordercolor=accent, lightcolor=accent, darkcolor=accent)
@@ -157,9 +469,17 @@ def create_gui(script_dir):
               bordercolor=[("disabled", "#1c1e30")],
               lightcolor=[("disabled", "#1c1e30")],
               darkcolor=[("disabled", "#1c1e30")])
+              
+    style.configure("Neutral.TButton", background="#1e293b", foreground="white", font=("Segoe UI", 10, "bold"), borderwidth=0, relief="flat", bordercolor="#1e293b", lightcolor="#1e293b", darkcolor="#1e293b")
+    style.map("Neutral.TButton", 
+              background=[("active", "#334155"), ("disabled", "#101322")],
+              foreground=[("disabled", "#5c5f78")],
+              bordercolor=[("disabled", "#101322")],
+              lightcolor=[("disabled", "#101322")],
+              darkcolor=[("disabled", "#101322")])
 
     # Layout elements
-    header_frame = ttk.Frame(root, padding=18)
+    header_frame = ttk.Frame(root, padding=(18, 10, 18, 4))
     header_frame.pack(fill="x")
     
     # Left container for title/subtitle
@@ -169,7 +489,7 @@ def create_gui(script_dir):
     title_label = ttk.Label(left_header, text="JIT KBC SOLVER", style="Title.TLabel")
     title_label.pack(anchor="w")
     
-    sub_label = ttk.Label(left_header, text="Julia Engine | Kemeny-based Centrality Solver", style="Sub.TLabel")
+    sub_label = ttk.Label(left_header, text="A software tool to calculate a network measure", style="Sub.TLabel")
     sub_label.pack(anchor="w", pady=2)
     
     # Clickable Julia logo on the right.
@@ -178,8 +498,8 @@ def create_gui(script_dir):
         logo_path = resource_path("Julia Programming Language.png")
     try:
         logo_photo = tk.PhotoImage(file=logo_path)
-        if logo_photo.width() >= 300:
-            logo_photo = logo_photo.subsample(3, 3)
+        # Subsample to a smaller size so it aligns neatly with title/subtitle height
+        logo_photo = logo_photo.subsample(4, 4)
 
         logo_label = tk.Label(
             header_frame,
@@ -193,72 +513,205 @@ def create_gui(script_dir):
         logo_label.pack(side="right", padx=8, pady=4)
         logo_label.bind("<Button-1>", lambda e: webbrowser.open("https://julialang.org/"))
     except Exception:
-        logo_canvas = tk.Canvas(header_frame, width=80, height=52, bg=bg_color, highlightthickness=0, cursor="hand2")
+        logo_canvas = tk.Canvas(header_frame, width=80, height=50, bg=bg_color, highlightthickness=0, cursor="hand2")
         logo_canvas.pack(side="right", padx=8, pady=4)
 
         # Fallback vector dots if the PNG asset is unavailable.
-        r = 7  # radius
-        logo_canvas.create_oval(40-r, 14-r, 40+r, 14+r, fill="#389826", outline="")
-        logo_canvas.create_oval(25-r, 27-r, 25+r, 27+r, fill="#4063D8", outline="")
-        logo_canvas.create_oval(55-r, 27-r, 55+r, 27+r, fill="#9558B2", outline="")
-        logo_canvas.create_oval(40-r, 40-r, 40+r, 40+r, fill="#CB3C33", outline="")
+        r = 6  # radius
+        logo_canvas.create_oval(40-r, 12-r, 40+r, 12+r, fill="#389826", outline="")
+        logo_canvas.create_oval(25-r, 26-r, 25+r, 26+r, fill="#4063D8", outline="")
+        logo_canvas.create_oval(55-r, 26-r, 55+r, 26+r, fill="#9558B2", outline="")
+        logo_canvas.create_oval(40-r, 38-r, 40+r, 38+r, fill="#CB3C33", outline="")
         logo_canvas.bind("<Button-1>", lambda e: webbrowser.open("https://julialang.org/"))
     
-    # Card panel
-    card = tk.Frame(root, bg=card_bg, highlightbackground=border_color, highlightcolor=border_color, highlightthickness=1, bd=0)
-    card.pack(fill="both", expand=True, padx=18, pady=10)
+    # Outer frame to hold our panels with padding
+    main_body = tk.Frame(root, bg=bg_color)
+    main_body.pack(fill="both", expand=True, padx=18, pady=(0, 10))
     
-    card_inner = tk.Frame(card, bg=card_bg, bd=0)
-    card_inner.pack(fill="both", expand=True, padx=20, pady=20)
+    card_width = 714
     
-    status_lbl = ttk.Label(card_inner, text="SERVER STATUS:", style="StatusLabel.TLabel")
+    # Area 1: Server Status Panel (No bounding box)
+    status_panel = tk.Frame(main_body, bg=bg_color)
+    status_panel.pack(fill="x", pady=(2, 4))
+    
+    status_lbl = ttk.Label(status_panel, text="SERVER STATUS:", style="StatusLabel.TLabel")
     status_lbl.pack(anchor="w")
     
-    status_val = ttk.Label(card_inner, text="Ready to launch solver", style="StatusVal.TLabel")
-    status_val.pack(anchor="w", pady=4)
+    status_info_row = tk.Frame(status_panel, bg=bg_color)
+    status_info_row.pack(anchor="w", fill="x", pady=(2, 0))
     
-    info_text = (
-        "• Ingests Spatial formats (.gpkg, .geojson, .geoparquet, .csv)\n"
-        "• Performs dynamic coordinate & length calculations\n"
-        "• High-performance degree-2 vertex contraction (Julia Engine)\n"
-        "• Premium interactive web dashboard interface"
+    status_dot_canvas = tk.Canvas(status_info_row, width=12, height=12, bg=bg_color, highlightthickness=0, bd=0)
+    status_dot_canvas.pack(side="left", padx=(0, 8), pady=3)
+    status_dot = status_dot_canvas.create_oval(1, 1, 11, 11, fill="#f59e0b", outline="")
+    
+    status_val = ttk.Label(status_info_row, text="Ready to launch engine - Please start the server", style="StatusVal.TLabel")
+    status_val.pack(side="left")
+    
+    # Helper functions for links
+    def open_readme(event=None):
+        try:
+            readme_path = resource_path("README.md")
+            if os.path.exists(readme_path):
+                open_file_cross_platform(readme_path)
+            else:
+                local_path = os.path.join(os.path.dirname(os.path.realpath(__file__)), "README.md")
+                if os.path.exists(local_path):
+                    open_file_cross_platform(local_path)
+        except Exception:
+            pass
+            
+    def open_cla(event=None):
+        try:
+            cla_path = resource_path("CLA.md")
+            if os.path.exists(cla_path):
+                open_file_cross_platform(cla_path)
+            else:
+                local_path = os.path.join(os.path.dirname(os.path.realpath(__file__)), "CLA.md")
+                if os.path.exists(local_path):
+                    open_file_cross_platform(local_path)
+        except Exception:
+            pass
+
+    # Area 2: System Description Panel (auto-sizing)
+    desc_panel = create_rounded_panel(main_body, card_width, card_bg, border_color)
+    
+    title_lbl = ttk.Label(desc_panel, text="SYSTEM FEATURES", style="CardSub.TLabel")
+    title_lbl.pack(anchor="w", pady=(0, 2))
+    
+    desc_para = (
+        "The Kemeny-Based Centrality (KBC) measures the topological importance of individual connections within a graph." 
+        "It identifies the network's redundancy patterns and structural bottlenecks, evaluating how non-connectivity"
+        "increases when edges are removed, translating this into an overview of systemic vulnerabilities. \n\n" 
+        "This high-performance Julia engine solver makes the KBC computation accessible. It handles spatial (GIS) data" 
+        "(LineString features in GeoPackage, GeoJSON, or GeoParquet formats) by extracting point coordinates natively"
+        "while also having tabular support for CSV datasets. It also introduces new QoL features, such as degree-2 vertex"
+        "reduction, selectable regularization factors, and log1p/min-max normalizations to allow clearer data outputs."
     )
-    info_lbl = ttk.Label(card_inner, text=info_text, justify="left", style="Info.TLabel")
-    info_lbl.pack(anchor="w", pady=15)
     
-    # Flat controls container
-    controls_frame = tk.Frame(card_inner, bg=card_bg, bd=0)
-    controls_frame.pack(fill="x", side="bottom")
+    desc_lbl = tk.Label(
+        desc_panel,
+        text=desc_para,
+        justify="left",
+        anchor="nw",
+        bg=card_bg,
+        fg=muted,
+        font=("Segoe UI", 9),
+        wraplength=690
+    )
+    desc_lbl.pack(anchor="w", fill="x", pady=(0, 2))
     
-    btn_launch = ttk.Button(controls_frame, text="Start Server", style="Accent.TButton")
-    btn_launch.pack(side="left", padx=5, expand=True, fill="x")
+    # Clickable README link inside features box
+    readme_lbl = tk.Label(
+        desc_panel, 
+        text="View Documentation (README.md)", 
+        fg=accent, 
+        bg=card_bg, 
+        font=("Segoe UI", 9, "underline"), 
+        cursor="hand2"
+    )
+    readme_lbl.pack(anchor="w", pady=(0, 2))
+    readme_lbl.bind("<Button-1>", open_readme)
+    update_panel_height(desc_panel)
+
+    # Area 2b: License Agreement Panel (auto-sizing)
+    license_panel = create_rounded_panel(main_body, card_width, card_bg, border_color)
     
-    btn_browser = ttk.Button(controls_frame, text="Open Dashboard", style="Accent.TButton", state="disabled")
-    btn_browser.pack(side="left", padx=5, expand=True, fill="x")
+    license_title = ttk.Label(license_panel, text="LICENSE AGREEMENT", style="CardSub.TLabel")
+    license_title.pack(anchor="w", pady=(0, 2))
     
-    btn_stop = ttk.Button(controls_frame, text="Exit", style="Danger.TButton")
-    btn_stop.pack(side="right", padx=5, expand=True, fill="x")
+    license_txt_widget = tk.Text(
+        license_panel,
+        bg=card_bg,
+        fg=muted,
+        font=("Segoe UI", 9),
+        wrap="word",
+        bd=0,
+        highlightthickness=0,
+        height=13,
+        padx=0,
+        pady=0
+    )
     
+    # Configure the link tag stylings and hover cursors
+    license_txt_widget.tag_configure("gnu_link", foreground=accent, font=("Segoe UI", 9, "underline"))
+    license_txt_widget.tag_bind("gnu_link", "<Button-1>", lambda e: webbrowser.open("https://www.gnu.org/licenses/"))
+    license_txt_widget.tag_bind("gnu_link", "<Enter>", lambda e: license_txt_widget.config(cursor="hand2"))
+    license_txt_widget.tag_bind("gnu_link", "<Leave>", lambda e: license_txt_widget.config(cursor=""))
+    
+    license_txt_widget.tag_configure("cla_link", foreground=accent, font=("Segoe UI", 9, "underline"))
+    license_txt_widget.tag_bind("cla_link", "<Button-1>", open_cla)
+    license_txt_widget.tag_bind("cla_link", "<Enter>", lambda e: license_txt_widget.config(cursor="hand2"))
+    license_txt_widget.tag_bind("cla_link", "<Leave>", lambda e: license_txt_widget.config(cursor=""))
+    
+    license_txt_widget.insert("1.0", "JIT KBC Solver: Julia-Engine | Kemeny-Based Centrality Solver\n")
+    license_txt_widget.insert("end", "Copyright (C) 2026 Diego Altafini\n\n")
+    
+    # Paragraph 1
+    license_txt_widget.insert("end", "This program is free software: you can redistribute it and/or modify it under the terms of the GNU Affero General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.\n\n")
+    
+    # Paragraph 2
+    license_txt_widget.insert("end", "The JIT KBC Solver is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU Affero General Public License for more details. You should have received a copy of the license along with this program. If not, see ")
+    license_txt_widget.insert("end", "https://www.gnu.org/licenses/", "gnu_link")
+    license_txt_widget.insert("end", ".\n\n")
+    
+    # Paragraph 3
+    license_txt_widget.insert("end", "If you wish to contribute to or fork this project, please read the")
+    license_txt_widget.insert("end", " Contributor License Agreement (CLA)", "cla_link")
+    license_txt_widget.insert("end", ".")
+    
+    license_txt_widget.configure(state="disabled")
+    license_txt_widget.pack(anchor="w", fill="x")
+    update_panel_height(license_panel)
+        
+    # Area 3: Commands & Process Controls Panel (No bounding box)
+    controls_panel = tk.Frame(main_body, bg=bg_color)
+    controls_panel.pack(fill="x", pady=(12, 12))
+    
+    # Centered container for buttons (horizontally centered)
+    buttons_container = tk.Frame(controls_panel, bg=bg_color)
+    buttons_container.pack(anchor="center")
+    
+    btn_launch = ttk.Button(buttons_container, text="Start Server", style="Accent.TButton", width=18)
+    btn_launch.pack(side="left", padx=6, ipady=2)
+    
+    btn_browser = ttk.Button(buttons_container, text="Open Dashboard", style="Accent.TButton", state="disabled", width=18)
+    btn_browser.pack(side="left", padx=6, ipady=2)
+    
+    btn_stop_engine = ttk.Button(buttons_container, text="Stop Engine", style="Danger.TButton", state="disabled", width=18)
+    btn_stop_engine.pack(side="left", padx=6, ipady=2)
+    
+    btn_exit = ttk.Button(buttons_container, text="Exit", style="Neutral.TButton", width=18)
+    btn_exit.pack(side="left", padx=6, ipady=2)
+
     # State management functions
     def set_state_idle():
         global server_process
         server_process = None
-        status_val.configure(text="Ready to launch solver", foreground="#f59e0b")
-        btn_launch.configure(text="Start Server", state="normal")
+        status_val.configure(text="Ready to launch engine - Please start the server", foreground="#f59e0b")
+        status_dot_canvas.itemconfig(status_dot, fill="#f59e0b")
+        btn_launch.configure(text="Start Server")
+        btn_launch.state(["!disabled"])
         btn_browser.state(["disabled"])
-        btn_stop.configure(text="Exit")
+        btn_stop_engine.state(["disabled"])
+        btn_exit.state(["!disabled"])
 
     def set_state_starting(phase_text="Starting local server..."):
         status_val.configure(text=phase_text, foreground="#f59e0b")
-        btn_launch.configure(text="Starting...", state="disabled")
+        status_dot_canvas.itemconfig(status_dot, fill="#f59e0b")
+        btn_launch.configure(text="Starting...")
+        btn_launch.state(["disabled"])
         btn_browser.state(["disabled"])
-        btn_stop.configure(text="Cancel")
+        btn_stop_engine.state(["!disabled"])
+        btn_exit.state(["!disabled"])
 
     def set_state_running(port):
         status_val.configure(text=f"Running on http://127.0.0.1:{port}", foreground=done_color)
-        btn_launch.configure(text="Server Running", state="disabled")
+        status_dot_canvas.itemconfig(status_dot, fill=done_color)
+        btn_launch.configure(text="Server Running")
+        btn_launch.state(["disabled"])
         btn_browser.state(["!disabled"])
-        btn_stop.configure(text="Stop Server")
+        btn_stop_engine.state(["!disabled"])
+        btn_exit.state(["!disabled"])
         
     def open_browser():
         webbrowser.open(f"http://127.0.0.1:{server_port}")
@@ -273,11 +726,11 @@ def create_gui(script_dir):
         creation_flags = 0x08000000 if sys.platform == "win32" else 0
         
         def run_setup_and_start():
-            # 1. Automatically instantiate Julia project package environment if missing
+            # 1. Automatically instantiate and precompile Julia project package environment
             root.after(0, lambda: status_val.configure(text="Instantiating Julia modules..."))
             try:
                 subprocess.check_call(
-                    ["julia", "--project=" + script_dir, "-e", "using Pkg; Pkg.instantiate()"],
+                    [julia_executable_path, "--project=" + script_dir, "-e", "using Pkg; Pkg.instantiate(); Pkg.precompile()"],
                     stdout=subprocess.DEVNULL,
                     stderr=subprocess.DEVNULL,
                     creationflags=creation_flags
@@ -288,13 +741,18 @@ def create_gui(script_dir):
             # 2. Boot the actual Python Server
             root.after(0, lambda: status_val.configure(text="Starting local server..."))
             try:
+                py_cmd = get_python_cmd()
+                env = os.environ.copy()
+                env["JIT_LAUNCHER_PID"] = str(os.getpid())
+                env["JULIA_EXECUTABLE_PATH"] = julia_executable_path
                 server_process = subprocess.Popen(
-                    ["python", "-u", solver_py, "--gui"],
+                    [py_cmd, "-u", solver_py, "--gui"],
                     stdout=subprocess.PIPE,
                     stderr=subprocess.STDOUT,
                     text=True,
                     bufsize=1,
-                    creationflags=creation_flags
+                    creationflags=creation_flags,
+                    env=env
                 )
             except Exception as e:
                 root.after(0, lambda: status_val.configure(text=f"Failed to start: {e}", foreground="#ef4444"))
@@ -326,52 +784,82 @@ def create_gui(script_dir):
 
     btn_launch.configure(command=start_server_action)
     
-    def stop_or_exit():
-        global running
+    def stop_server_and_engine_action():
+        global server_process
         if server_process:
-            try:
-                server_process.terminate()
-            except Exception:
-                pass
-            set_state_idle()
-        else:
-            running = False
-            root.destroy()
+            status_val.configure(text="Terminating all processes...", foreground="#ef4444")
+            status_dot_canvas.itemconfig(status_dot, fill="#ef4444")
+            kill_process_tree(server_process)
+            server_process = None
+        set_state_idle()
             
-    btn_stop.configure(command=stop_or_exit)
+    btn_stop_engine.configure(command=stop_server_and_engine_action)
     
-    # Handle window close (X button) cleanly
-    def on_close():
+    def exit_action():
         global running
         running = False
         if server_process:
-            try:
-                server_process.terminate()
-            except Exception:
-                pass
+            kill_process_tree(server_process)
         root.destroy()
         
-    root.protocol("WM_DELETE_WINDOW", on_close)
+    btn_exit.configure(command=exit_action)
+    root.protocol("WM_DELETE_WINDOW", exit_action)
+    
+    # Schedule layout updates shortly after startup to ensure final mapped sizes fit perfectly
+    root.after(100, lambda: update_panel_height(desc_panel))
+    root.after(100, lambda: update_panel_height(license_panel))
+    
+    
     return root
 
 def main():
+
     # Hide temporary root window for checking dependencies
     temp_root = tk.Tk()
     temp_root.withdraw()
     
-    # Check if python is on PATH
+    # Check if python is on PATH; offer auto-install via winget if missing
+    python_found = True
+    py_cmd = get_python_cmd()
     try:
         subprocess.check_call(
-            ["python", "--version"],
+            [py_cmd, "--version"],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL
         )
-    except FileNotFoundError:
-        messagebox.showerror(
-            "Python Not Found",
-            "Error: Python is not found on your system's PATH!\n\n"
-            "Please install Python 3.10+ and make sure 'Add Python to PATH' is checked during installation."
-        )
+    except (subprocess.CalledProcessError, FileNotFoundError):
+        python_found = False
+
+    if not python_found:
+        if sys.platform == "win32":
+            success = install_python_via_winget()
+            if success:
+                messagebox.showinfo(
+                    "Restart Required",
+                    "Python installation was successfully initiated in the background.\n\n"
+                    "Please close and restart this launcher so it can inherit the updated Windows system PATH."
+                )
+            else:
+                messagebox.showwarning(
+                    "Python Missing",
+                    "Python is required to run the solver. The launcher will now exit."
+                )
+        elif sys.platform == "darwin":
+            messagebox.showwarning(
+                "Python Missing",
+                "Python was not found on your system's PATH.\n\n"
+                "Python is required to run the solver. Please download and install Python 3.10+ from:\n"
+                "https://www.python.org/downloads/\n"
+                "or install it via Homebrew:\n"
+                "brew install python"
+            )
+        else:
+            messagebox.showwarning(
+                "Python Missing",
+                "Python was not found on your system's PATH.\n\n"
+                "Python is required to run the solver. Please install Python 3.10+ and python3-tk using your system's package manager:\n"
+                "e.g., sudo apt install python3 python3-pip python3-tk"
+            )
         return
 
     script_dir = os.path.dirname(os.path.realpath(sys.argv[0]))
@@ -387,18 +875,38 @@ def main():
 
     # Check and install Julia
     if not check_julia_installed():
-        success = install_julia_via_winget()
-        if success:
-            messagebox.showinfo(
-                "Restart Required",
-                "Julia installation was successfully initiated in the background.\n\n"
-                "Please close and restart this launcher so it can inherit the updated Windows system PATH."
+        if sys.platform == "win32":
+            success = install_julia_via_winget()
+            if success:
+                messagebox.showinfo(
+                    "Restart Required",
+                    "Julia installation was successfully initiated in the background.\n\n"
+                    "Please close and restart this launcher so it can inherit the updated Windows system PATH."
+                )
+                return
+            else:
+                messagebox.showwarning(
+                    "Julia Missing",
+                    "Julia is required to execute the calculations. The launcher will now exit."
+                )
+                return
+        elif sys.platform == "darwin":
+            messagebox.showwarning(
+                "Julia Missing",
+                "Julia was not found on your system's PATH.\n\n"
+                "Julia is required to execute the calculations. Please download and install Julia from:\n"
+                "https://julialang.org/downloads/\n"
+                "or install it via Homebrew:\n"
+                "brew install julia"
             )
             return
         else:
             messagebox.showwarning(
                 "Julia Missing",
-                "Julia is required to execute the calculations. The launcher will now exit."
+                "Julia was not found on your system's PATH.\n\n"
+                "Julia is required to execute the calculations. Please install Julia via juliaup:\n"
+                "curl -fsSL https://install.julialang.org | sh\n"
+                "or download from https://julialang.org/downloads/"
             )
             return
 
@@ -407,9 +915,10 @@ def main():
         if os.path.exists(requirements_txt):
             install_dependencies(requirements_txt)
         else:
+            py_cmd = get_python_cmd()
             try:
                 subprocess.check_call(
-                    ["python", "-m", "pip", "install", "pandas", "geopandas", "shapely", "pyarrow"],
+                    [py_cmd, "-m", "pip", "install", "pandas", "geopandas", "shapely", "pyarrow"],
                     stdout=subprocess.DEVNULL,
                     stderr=subprocess.DEVNULL
                 )

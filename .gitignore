@@ -6,11 +6,11 @@ __pycache__/
 *.spec
 *.csv
 *.gpkg
-*.parquet
 *.qmd
 .DS_Store
 
 # Directories
 Base Code/
-uploads/
-"@
+Test Data/
+build/
+dist/

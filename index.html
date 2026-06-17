@@ -13,7 +13,7 @@
         href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500;700&family=Outfit:wght@300;400;600;800&display=swap"
         rel="stylesheet">
     <!-- Styled CSS -->
-    <link rel="stylesheet" href="/src/index.css">
+    <link rel="stylesheet" href="/src/ui/index.css">
 </head>
 
 <body>
@@ -51,14 +51,18 @@
         </button>
         <button class="faq-btn-new" id="file-guide-btn" title="Supported Files & Data Guide"
             aria-label="Supported Files & Data Guide">
-            <span>FILE</span>
+            <span>DATA</span>
             <span class="bg-question" style="font-size: 2.2rem; transform: translate(-50%, -46%);">i</span>
         </button>
-        <button class="folder-btn" id="open-outputs-btn" title="Open Outputs Folder" aria-label="Open outputs folder">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                stroke-linecap="round" stroke-linejoin="round">
-                <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
-            </svg>
+        <button class="faq-btn-new" id="open-outputs-btn" title="Open Outputs Folder" aria-label="Open outputs folder">
+            <span>FILE</span>
+            <span class="bg-question"
+                style="transform: translate(-50%, -50%); display: flex; align-items: center; justify-content: center;">
+                <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2"
+                    stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
+                </svg>
+            </span>
         </button>
     </div>
 
@@ -67,13 +71,14 @@
         aria-label="About Kemeny-Based Centrality">
         <div class="faq-popover-title">About Kemeny-Based Centrality</div>
         <p> <strong>The Kemeny-Based Centrality (KBC) </strong> measures the critical importance of individual network
-            components to quantify the system’s overall redundancy.
+            components to quantify the system’s overall redundancy hierarchies.
         </p>
         <p>
             It runs iterative “what-if” scenarios, simulating the removal of each component to measure how well the
-            system compensates this loss. Through quantifying this impact, KBC highlights “weak ties”, such as global
+            system compensates this loss. Through quantifying this impact, KBC highlights “structural bottlenecks”, such
+            as global
             and local bridges, as well, as other low-redundancy elements, that would significantly disrupt system
-            connectivity & integrity if severed. <strong>It is useful to understand structural vulnerabilities and can
+            connectivity & integrity if severed. <strong>It is useful to understand system's vulnerabilities and can
                 be
                 applied to different kinds of networks – although designed for urban systems </strong>.
         </p>
@@ -81,16 +86,11 @@
             To calculate this component-specific score, KBC relies on the <strong> Kemeny constant K(P) </strong>, a
             global measure of network connectivity and routing efficiency. In a random walk (Markov chain), K(P) is the
             average "first-passage time" – the expected number of steps to travel from any starting node to a randomly
-            drawn destination. Crucially, this average travel time is mathematically identical regardless of your
-            starting point. <strong> A lower K(P) indicates a highly connected (redundant) network, while a higher value
+            drawn destination. This average travel time is mathematically identical regardless of starting point, so
+            changes in K(P) upon component removal indicate differences in performance.
+            <strong> A lower K(P) indicates a highly connected (redundant) network, while a higher value
                 points
                 to low redundancy, where a loss connectivity means a longer random walk</strong>.
-        </p>
-        <p>
-            To make these computationally intensive metrics tractable, even on large networks (such as urban systems),
-            the calculation relies on a sparse Cholesky factorization of the regularised graph Laplacian, computing
-            edge-removal scenarios in parallel
-            through Sherman-Morrison-Woodbury updates.
         </p>
         <p style="margin-bottom: 6px;">
             For an in-depth mathematical overview, please refer to the original article. The MATLAB codebase can also be
@@ -132,33 +132,47 @@
             they are smaller and more efficient.
         </p>
         <p>
-            <strong>Spatial Preparation:</strong> For spatial files (GPKG, GeoJSON, Parquet), networks should be
+            <strong>Spatial Preparation:</strong> For <strong>spatial files (GPKG, GeoJSON, Parquet),</strong> networks
+            should be
             stored as <strong>LineString</strong> features. Dual Graphs (street segments) are prefered, but the solver
             also handles primal graphs.
-            The solver automatically extracts pair-coordinates (<code>x1, y1, x2, y2</code>) from the geometry's start
-            and end points — no manual coordinates columns are
-            required!
+            For these files, solver automatically extracts the stored pair-coordinates (longitude and latitude | X, Y)
+            to create the graph from the
+            geometry's column to define start
+            and end points, following the CRS defined in the file — no manual input of coordinates
+            is required!
         </p>
         <p>
             <strong>Tabular (CSV) Format:</strong> Tabular CSV files must explicitly specify the coordinates of the
-            endpoints for each segment. The columns must include:
+            endpoints for each network component, as the files do not possess a geometry column. The columns must
+            include (see example below for structure):
         </p>
-        <ul
-            style="padding-left: 20px; margin-top: -6px; margin-bottom: 12px; list-style-type: disc; display: flex; flex-direction: column; gap: 4px;">
-            <li><code>x1, y1</code>: Coordinates of the start junction.</li>
-            <li><code>x2, y2</code>: Coordinates of the end junction.</li>
-            <li><code>fid | seg_id</code>: (Optional) Unique integer identifier.</li>
-            <li><code>length</code>: (Optional) Segment length. If not provided, it is calculated automatically.</li>
-        </ul>
-        <p>
-            <strong>Example CSV Structure:</strong>
-        </p>
-        <pre
-            style="background: rgba(0,0,0,0.3); border: 1px solid var(--card-border); border-radius: 6px; padding: 10px; font-family: 'Fira Code', monospace; font-size: 0.65rem; color: var(--accent); margin: 0 0 14px 0; overflow-x: auto;">x1,y1,x2,y2,seg_id,length
+        <div
+            style="display: flex; gap: 16px; align-items: flex-start; justify-content: space-between; margin-top: 6px; margin-bottom: 10px;">
+            <ul
+                style="padding-left: 20px; margin: 0; list-style-type: disc; display: flex; flex-direction: column; gap: 4px; flex: 1;">
+                <li><code>x1 | y1</code>: Start junction coordinates.</li>
+                <li><code>x2 | y2</code>: End junction coordinates.</li>
+                <li><code>fid | seg_id</code>: Feature ID (Optional).</li>
+                <li><code>length</code>: Segment length (Optional).</li>
+            </ul>
+            <div style="flex-shrink: 0; display: flex; flex-direction: column; gap: 4px;">
+                <pre
+                    style="background: rgba(0,0,0,0.3); border: 1px solid var(--card-border); border-radius: 6px; padding: 6px 12px; font-family: 'Fira Code', monospace; font-size: 0.65rem; color: var(--accent); margin: 0; overflow-x: auto; width: fit-content; line-height: 1.35;">x1,y1,x2,y2,seg_id,length
 0,1,0,-1,1,2.0
 0,1,1,0,2,1.414
 0,-1,1,0,3,1.414
 1,0,2,0,4,1.0</pre>
+            </div>
+        </div>
+        <p style="margin-top: 0; margin-bottom: 14px;">
+            If <code>length</code> is not provided, the solver calculates it automatically (Euclidean distance for
+            Cartesian
+            coordinates and Haversine formula for geographic coordinates).
+        </p>
+        <p style="margin-top: 0; margin-bottom: 14px;">
+            Results can be acessed in the file outputs folder.
+        </p>
     </div>
 
     <div class="container">
@@ -186,9 +200,10 @@
                         <span class="dropzone-text">Drag & drop your file here or <span
                                 class="browse-link">browse</span></span>
                         <span class="dropzone-subtext">Supports GPKG, GeoJSON, Parquet, and CSV</span>
-                        <input type="file" id="file_picker" style="display: none;"
-                            accept=".gpkg,.geojson,.geoparquet,.parquet,.csv" multiple>
                     </div>
+                    <!-- Hidden file picker: kept outside dropzone to prevent click bubbling back into dropzone -->
+                    <input type="file" id="file_picker" style="display: none;"
+                        accept=".gpkg,.geojson,.geoparquet,.parquet,.csv" multiple>
 
                     <!-- File Selected Status -->
                     <div id="file_status" style="display: none; flex-direction: column; gap: 8px; width: 100%;">
@@ -250,14 +265,17 @@
                                         style="width: 100%; accent-color: var(--accent); cursor: pointer; height: 6px; background: rgba(255,255,255,0.1); border-radius: 3px; outline: none;">
                                 </div>
                                 <div class="desc-container">
-                                    Adds a small shift value (λ = 10^x | 1e-x) to the diagonal of the Laplacian.
+                                    The regularization factor adjusts the small shift value (λ = 10^x | 1e{x}) added to
+                                    the Laplacian matrix's diagonal.
                                     <br>
-                                    Large graphs tend to mathematically explode the K(P) scores in cut-edges (removed
-                                    elements that create two graph components) towards infinity.
-                                    The regularization factor acts as a mathematical cap, that upon the detection of
-                                    K(P) scores over a threshold, scales down these values.
-                                    It also improves the numerical stability during Cholesky Factorization, reducing
-                                    matrices condition number.
+                                    Large graphs tend to mathematically explode the K(P) scores towards infinity in
+                                    cut-edges (removed
+                                    elements that create two graph components).
+                                    The regularization factor acts as a mathematical cap to prevent that behaviour. Upon
+                                    the detection of
+                                    K(P) scores that are over a threshold, it scales down these values.
+                                    The λ also improves the numerical stability during Cholesky Factorization, reducing
+                                    the matrices condition number.
                                     <p>
                                         <b>Default value |</b> 1e-8, pairity with Altafini et al, 2023 & MATLAB code.
                                         <br><b>Recommended value |</b> 1e-5.
@@ -282,9 +300,8 @@
                                 </div>
                                 <div class="desc-container">
                                     Rescales and normalises the calculated Kemeny-Based Centrality (KBC) variants to lie
-                                    strictly
-                                    between 0 and 1.
-                                    <br>If enabled, adds the new columns <span style="white-space: nowrap;"><code
+                                    strictly between 0 and 1 using the min-max formula.
+                                    <p></p>If enabled, adds the new columns <span style="white-space: nowrap;"><code
                                             style="font-family: 'Fira Code', monospace; font-size: 0.65rem; color: var(--accent);">KBC_minmax</code>
                                         and <code
                                             style="font-family: 'Fira Code', monospace; font-size: 0.65rem; color: var(--accent);">KBC_log_minmax</code></span>
@@ -360,20 +377,7 @@
                 </svg>
             </div>
 
-            <!-- SVG 3D Icosahedron proxy -->
-            <div class="ico-container">
-                <svg id="ico-icon" class="ico-svg" width="20" height="20" viewBox="0 0 100 100">
-                    <!-- Pure CSS rotating SVG icosahedron vector lines -->
-                    <polygon points="50,5 90,30 90,70 50,95 10,70 10,30" fill="none" stroke="currentColor"
-                        stroke-width="3" style="opacity:0.4;"></polygon>
-                    <polygon points="50,5 50,95" fill="none" stroke="currentColor" stroke-width="3"></polygon>
-                    <polygon points="10,30 90,30" fill="none" stroke="currentColor" stroke-width="3"></polygon>
-                    <polygon points="10,70 90,70" fill="none" stroke="currentColor" stroke-width="3"></polygon>
-                    <polyline points="50,5 10,30 50,95" fill="none" stroke="currentColor" stroke-width="3"></polyline>
-                    <polyline points="50,5 90,30 50,95" fill="none" stroke="currentColor" stroke-width="3"></polyline>
-                    <polyline points="10,70 50,5 90,70" fill="none" stroke="currentColor" stroke-width="3"></polyline>
-                </svg>
-            </div>
+
 
             <!-- Progress Info labels -->
             <div class="progress-meta">
@@ -398,12 +402,12 @@
     </div>
 
     <!-- Frontend Interactive Javascript Logic modules -->
-    <script type="module" src="/src/state.js"></script>
-    <script type="module" src="/src/faqPopover.js"></script>
-    <script type="module" src="/src/drawerUI.js"></script>
-    <script type="module" src="/src/fileHandler.js"></script>
-    <script type="module" src="/src/sseStream.js"></script>
-    <script type="module" src="/src/formHandler.js"></script>
+    <script type="module" src="/src/ui/state.js"></script>
+    <script type="module" src="/src/ui/faqPopover.js"></script>
+    <script type="module" src="/src/ui/drawerUI.js"></script>
+    <script type="module" src="/src/ui/fileHandler.js"></script>
+    <script type="module" src="/src/ui/sseStream.js"></script>
+    <script type="module" src="/src/ui/formHandler.js"></script>
 </body>
 
 </html>

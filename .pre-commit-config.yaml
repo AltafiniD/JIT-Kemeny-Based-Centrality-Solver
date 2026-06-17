@@ -1,0 +1,9 @@
+repos:
+  - repo: local
+    hooks:
+      - id: check-agpl-header
+        name: Check AGPL-3.0 License Header
+        entry: 'Copyright \(C\) 2026 Diego Altafini'
+        language: pygrep
+        files: '\.jl$'
+        negate: true

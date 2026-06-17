@@ -1,4 +1,4 @@
-pandas
-geopandas
-shapely
-pyarrow
+pandas==2.2.3
+geopandas==1.0.1
+shapely==2.0.6
+pyarrow==18.1.0

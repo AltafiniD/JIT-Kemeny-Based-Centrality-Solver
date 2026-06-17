@@ -12,9 +12,8 @@ function jlog(tag::String, msg::String)
     flush(stdout)
 end
 
-# Include core library modules
-include(joinpath(@__DIR__, "src", "KemenySolver.jl"))
-using .KemenySolver
+# Load precompiled core library package
+using KemenySolver
 
 function print_usage()
     println("""
