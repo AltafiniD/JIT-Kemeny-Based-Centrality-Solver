@@ -3,7 +3,6 @@ __pycache__/
 
 # Large datasets & workspace files
 *.log
-*.spec
 *.csv
 *.gpkg
 *.qmd
