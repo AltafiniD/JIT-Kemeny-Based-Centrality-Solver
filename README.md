@@ -86,13 +86,13 @@ From the GUI, you can:
 
 ## Showcase / Getting Started
 
-To verify the installation and see the solver in action, run a showcase calculation on the provided `four_barbell_Optimized.parquet` dataset (a small test network with 107 segments):
+To verify the installation and see the solver in action, run a showcase calculation on the provided `four_barbell_dual_graph.parquet` dataset (a small test network with 107 segments):
 
 1. Load standard Parquet files and dynamically convert Well-Known Binary (WKB) columns into spatial geometries.
 2. Map junction topology to construct the primal graph.
 3. Execute the regularized sparse Cholesky backsolve in under 15 seconds.
 4. Output the Kemeny-Based Centrality (`KBC` and `KBC_log` columns) joined directly back to the original network attributes.
-5. Open the results in any GIS software and graduate it on 10 equal count (quantile) classess to see the results.
+5. Open the results in any GIS software (or directly in your browser using [GeoLibre](https://web.geolibre.app/)) and graduate it on 10 equal count (quantile) classes to see the results.
 
 ---
 

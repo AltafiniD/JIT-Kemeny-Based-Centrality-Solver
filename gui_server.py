@@ -326,6 +326,30 @@ class KemenyGUIHandler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(json.dumps({"status": status, "error": error}).encode("utf-8"))
 
+        # 5b. Open datasets folder in file explorer
+        elif path == "/open_datasets":
+            datasets_dir = os.path.join(get_server_base_dir(), "datasets")
+            os.makedirs(datasets_dir, exist_ok=True)
+            status = "success"
+            error = None
+            try:
+                if sys.platform == "win32":
+                    os.startfile(datasets_dir)
+                elif sys.platform == "darwin":
+                    import subprocess
+                    subprocess.Popen(["open", datasets_dir])
+                else: # linux or other Unix
+                    import subprocess
+                    subprocess.Popen(["xdg-open", datasets_dir])
+            except Exception as e:
+                status = "failed"
+                error = str(e)
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Access-Control-Allow-Origin", f"http://127.0.0.1:{self.server.server_address[1]}")
+            self.end_headers()
+            self.wfile.write(json.dumps({"status": status, "error": error}).encode("utf-8"))
+
         # 6. Open native Tkinter file picker landing in the datasets/ folder
         elif path == "/select_files":
             files_data = []

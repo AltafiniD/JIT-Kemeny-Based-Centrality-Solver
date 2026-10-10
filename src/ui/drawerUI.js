@@ -65,6 +65,28 @@ export function openOutputsFolder() {
         });
 }
 
+export function openDatasetsFolder(btnElement) {
+    const btn = btnElement || document.getElementById("open-datasets-btn");
+    if (btn) btn.disabled = true;
+    fetch("/open_datasets")
+        .then(res => {
+            if (!res.ok) {
+                throw new Error(`HTTP error ${res.status}`);
+            }
+            return res.json();
+        })
+        .then(data => {
+            if (btn) btn.disabled = false;
+            if (data.status !== "success") {
+                alert("Error opening datasets folder: " + data.error);
+            }
+        })
+        .catch(err => {
+            if (btn) btn.disabled = false;
+            alert("Failed to connect to server: " + err.message);
+        });
+}
+
 document.addEventListener("DOMContentLoaded", () => {
     // Dynamically bind interactive controls
     const logoContainer = document.getElementById("logo-container");
@@ -75,6 +97,14 @@ document.addEventListener("DOMContentLoaded", () => {
     const openOutputsBtn = document.getElementById("open-outputs-btn");
     if (openOutputsBtn) {
         openOutputsBtn.addEventListener("click", openOutputsFolder);
+    }
+
+    const openDatasetsLink = document.getElementById("open-datasets-link");
+    if (openDatasetsLink) {
+        openDatasetsLink.addEventListener("click", (e) => {
+            e.preventDefault();
+            openDatasetsFolder(openDatasetsLink);
+        });
     }
 
     const advancedHeader = document.getElementById("advanced-header");
