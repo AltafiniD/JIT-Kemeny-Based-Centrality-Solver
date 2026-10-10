@@ -4,6 +4,7 @@ on:
   push:
     tags:
       - 'v*'
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -17,13 +18,18 @@ jobs:
         include:
           - os: windows-latest
             artifact_name: JIT_KBC_Solver.exe
-            release_name: JIT_KBC_Solver-Windows.exe
+            release_os: windows
+            asset_patterns: dist/JIT_KBC_Solver-Windows.zip
           - os: macos-latest
             artifact_name: JIT_KBC_Solver
-            release_name: JIT_KBC_Solver-macOS
+            release_os: macos
+            asset_patterns: dist/JIT_KBC_Solver-macOS.zip
           - os: ubuntu-latest
             artifact_name: JIT_KBC_Solver
-            release_name: JIT_KBC_Solver-Linux
+            release_os: linux
+            asset_patterns: |
+              dist/JIT_KBC_Solver-Linux.tar.gz
+              dist/JIT_KBC_Solver-Linux.zip
 
     steps:
       - name: Check out repository
@@ -53,14 +59,15 @@ jobs:
           python -m PyInstaller JIT_KBC_Solver.spec --noconfirm
         shell: bash
 
-      - name: Rename executable for release
+      - name: Package release archive
         run: |
-          mv dist/${{ matrix.artifact_name }} dist/${{ matrix.release_name }}
+          python .github/scripts/package_release.py --os ${{ matrix.release_os }} --artifact dist/${{ matrix.artifact_name }}
         shell: bash
 
       - name: Upload binaries to Release
         uses: softprops/action-gh-release@v3
         with:
-          files: dist/${{ matrix.release_name }}
+          files: ${{ matrix.asset_patterns }}
+          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || 'v1.0.0' }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -69,18 +69,20 @@ The launcher (`JIT_KBC_Solver`) checks, configures, and runs dependencies automa
 
 Windows (Recommended)
 
-Download JIT_KBC_Solver-Windows.exe from the Assets list below.
-Double-click to run. The Setup Wizard will automatically install Python 3.13, Julia, and the required dependencies/libraries if they are missing on your system. Click "Launch Solver" to start the engine open the local web dashboard.
+Download `JIT_KBC_Solver-Windows.zip` from the Assets list below.
+Extract the zip archive.
+Double-click `JIT_KBC_Solver.exe` inside the extracted folder to run. The Setup Wizard will automatically install Python 3.13, Julia, and the required dependencies/libraries if they are missing on your system. Click "Launch Solver" to start the engine and open the local web dashboard.
 
 macOS
 
-Download JIT_KBC_Solver-macOS.
-Bypass Gatekeeper (First-time run only): Open Finder, locate JIT_KBC_Solver-macOS, right-click (or Control-click) it, and select Open. Click Open again on the pop-up warning dialog. If you double-clicked the file and saw a warning block, go to your Mac's System Settings > Privacy & Security, scroll down to the Security section, and click "Open Anyway"
+Download `JIT_KBC_Solver-macOS.zip` from the Assets list below.
+Extract the zip archive.
+Bypass Gatekeeper (First-time run only): Open Finder, locate `JIT_KBC_Solver` inside the extracted folder, right-click (or Control-click) it, and select Open. Click Open again on the pop-up warning dialog. If you double-clicked the file and saw a warning block, go to your Mac's System Settings > Privacy & Security, scroll down to the Security section, and click "Open Anyway".
 
 Linux
 
-Download JIT_KBC_Solver-Linux.
-Make it executable (chmod +x JIT_KBC_Solver-Linux) and run it.
+Download `JIT_KBC_Solver-Linux.tar.gz` (or `JIT_KBC_Solver-Linux.zip`) from the Assets list below.
+Extract the archive, make the launcher executable if needed (`chmod +x JIT_KBC_Solver`), and run it.
 
 ### Mode B: Interactive Local Web GUI (Command Line)
 Launch the server and open the browser interface manually:
