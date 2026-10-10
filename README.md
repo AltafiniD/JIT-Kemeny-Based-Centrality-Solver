@@ -66,11 +66,21 @@ The launcher (`JIT_KBC_Solver`) checks, configures, and runs dependencies automa
 ## How to Run
 
 ### Mode A: Bundled Launcher (Easiest)
-Simply double-click the **`JIT_KBC_Solver-Windows.exe`** (on Windows), **`JIT_KBC_Solver-macOS`** (on macOS), or **`JIT_KBC_Solver-Linux`** (on Linux). It will:
-- Verify that Python and Julia are installed (guiding you through the setup if missing).
-- Verify and install any missing Python spatial libraries from `requirements.txt`.
-- Instantiate the Julia project environment.
-- Launch the interactive Web GUI server in the background and open the dashboard in your default browser.
+
+Windows (Recommended)
+
+Download JIT_KBC_Solver-Windows.exe from the Assets list below.
+Double-click to run. The Setup Wizard will automatically install Python 3.13, Julia, and the required dependencies/libraries if they are missing on your system. Click "Launch Solver" to start the engine open the local web dashboard.
+
+macOS
+
+Download JIT_KBC_Solver-macOS.
+Bypass Gatekeeper (First-time run only): Open Finder, locate JIT_KBC_Solver-macOS, right-click (or Control-click) it, and select Open. Click Open again on the pop-up warning dialog. If you double-clicked the file and saw a warning block, go to your Mac's System Settings > Privacy & Security, scroll down to the Security section, and click "Open Anyway"
+
+Linux
+
+Download JIT_KBC_Solver-Linux.
+Make it executable (chmod +x JIT_KBC_Solver-Linux) and run it.
 
 ### Mode B: Interactive Local Web GUI (Command Line)
 Launch the server and open the browser interface manually:
