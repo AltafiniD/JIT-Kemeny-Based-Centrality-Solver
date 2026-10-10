@@ -119,3 +119,9 @@ Therefore:
 3. Distributing or running translated versions of these algorithms in closed-source, proprietary, or commercial applications without a separate commercial license is a violation of copyright law.
 
 For commercial licensing queries or alternative licensing options, please contact the copyright owner directly.
+
+---
+
+## AI Transparency Disclosure
+
+Code development was partially assisted by generative AI (Google Antigravity IDE) for script drafting, algorithmic implementation, and refactoring, in line with the transparency principles of the EU AI Act (Regulation EU 2024/1689). The author independently reviewed, mathematically verified, and executed all final code, retaining full responsibility for the implementation and results.
