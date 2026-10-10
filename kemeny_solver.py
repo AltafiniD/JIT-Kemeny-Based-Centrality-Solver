@@ -136,7 +136,7 @@ def get_safe_thread_count(n_segs):
 # ---------------------------------------------------------------------------
 # Core Spatial Ingestion and Preparation Pipeline
 # ---------------------------------------------------------------------------
-def run_kbc_pipeline(input_path, output_path, use_reduction=True, reg=1e-8, normalize=False, log_callback=None):
+def run_kbc_pipeline(input_path, output_path, use_reduction=True, reg=1e-5, normalize=True, log_callback=None):
     temp_dir = tempfile.mkdtemp()
     temp_in = os.path.join(temp_dir, "temp_in.csv")
     temp_out = os.path.join(temp_dir, "temp_out.csv")
@@ -565,12 +565,12 @@ if __name__ == "__main__":
     parser.add_argument("--output", "-o", type=str, help="Path to output GIS results file")
     parser.add_argument("--reduction", dest="reduction", action="store_true", help="Enable degree-2 vertex reduction (Compressed Graph Mode)")
     parser.add_argument("--no-reduction", dest="reduction", action="store_false", help="Bypass degree-2 vertex reduction (Uncompressed Graph Mode)")
-    parser.add_argument("--reg", type=float, default=1e-8, help="Regularization factor (default 1e-8)")
+    parser.add_argument("--reg", type=float, default=1e-5, help="Regularization factor (default 1e-5)")
     parser.add_argument("--normalize", dest="normalize", action="store_true", help="Enable Min-Max normalization for KBC variants (outputs KBC_minmax, KBC_log_minmax)")
     parser.add_argument("--gui", "-g", action="store_true", help="Launch interactive premium local Web GUI")
     parser.add_argument("--port", "-p", type=int, default=8000, help="Web server port (default 8000)")
     
-    parser.set_defaults(reduction=False, normalize=False)
+    parser.set_defaults(reduction=True, normalize=True)
     args = parser.parse_args()
     
     # Default to GUI mode if no arguments are provided, or if --gui is explicit

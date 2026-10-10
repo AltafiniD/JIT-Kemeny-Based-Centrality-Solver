@@ -417,8 +417,8 @@ class KemenyGUIHandler(BaseHTTPRequestHandler):
         if parsed.path == "/run":
             content_type = self.headers.get("Content-Type", "")
             input_files = []
-            use_reduction = False
-            normalize = False
+            use_reduction = True
+            normalize = True
             ALLOWED_EXTENSIONS = {".csv", ".gpkg", ".geojson", ".geoparquet", ".parquet"}
             
             if "multipart/form-data" in content_type:
@@ -479,12 +479,12 @@ class KemenyGUIHandler(BaseHTTPRequestHandler):
                         val = content_bytes.decode("utf-8", errors="ignore").strip()
                         params[name] = val
                 
-                use_reduction = params.get("use_reduction") == "true"
-                normalize = params.get("normalize") == "true"
+                use_reduction = params.get("use_reduction", "true") == "true"
+                normalize = params.get("normalize", "true") == "true"
                 try:
-                    reg = float(params.get("reg", 1e-8))
+                    reg = float(params.get("reg", 1e-5))
                 except (ValueError, TypeError):
-                    reg = 1e-8
+                    reg = 1e-5
                 input_file_path = params.get("input_file_path", "").strip()
                 
                 datasets_dir = os.path.join(get_server_base_dir(), "datasets")
@@ -524,11 +524,11 @@ class KemenyGUIHandler(BaseHTTPRequestHandler):
                 
                 input_file_path = params.get("input_file", "").strip()
                 use_reduction = params.get("use_reduction", True)
-                normalize = params.get("normalize", False)
+                normalize = params.get("normalize", True)
                 try:
-                    reg = float(params.get("reg", 1e-8))
+                    reg = float(params.get("reg", 1e-5))
                 except (ValueError, TypeError):
-                    reg = 1e-8
+                    reg = 1e-5
                 
                 if input_file_path:
                     paths = [p.strip() for p in input_file_path.replace(",", ";").split(";") if p.strip()]

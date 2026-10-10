@@ -260,11 +260,11 @@
                                     style="display: flex; align-items: center; justify-content: flex-start; gap: 8px;">
                                     <span class="toggle-title">Regularization Factor</span>
                                     <span id="reg_factor_display"
-                                        style="font-family: 'Fira Code', monospace; font-size: 0.95rem; font-weight: 700; color: var(--accent);">1e-8</span>
+                                        style="font-family: 'Fira Code', monospace; font-size: 0.95rem; font-weight: 700; color: var(--accent);">1e-5</span>
                                 </div>
                                 <div class="input-container">
                                     <input type="range" id="reg_factor_slider" name="reg_factor_slider" min="-20"
-                                        max="-1" value="-8" step="1"
+                                        max="-1" value="-5" step="1"
                                         style="width: 100%; accent-color: var(--accent); cursor: pointer; height: 6px; background: rgba(255,255,255,0.1); border-radius: 3px; outline: none;">
                                 </div>
                                 <div class="desc-container">
@@ -280,8 +280,8 @@
                                     The λ also improves the numerical stability during Cholesky Factorization, reducing
                                     the matrices condition number.
                                     <p>
-                                        <b>Default value |</b> 1e-8, pairity with Altafini et al, 2023 & MATLAB code.
-                                        <br><b>Recommended value |</b> 1e-5.
+                                        <b>Default value |</b> 1e-5 (recommended for stability).
+                                        <br><b>MATLAB baseline |</b> 1e-8 (parity with Altafini et al, 2023).
                                 </div>
                             </div>
 
@@ -295,9 +295,9 @@
                                 </div>
                                 <div class="input-container" style="justify-content: center;">
                                     <div class="radio-toggles">
-                                        <input type="radio" id="normalize-true" name="normalize" value="true">
+                                        <input type="radio" id="normalize-true" name="normalize" value="true" checked>
                                         <label for="normalize-true">On</label>
-                                        <input type="radio" id="normalize-false" name="normalize" value="false" checked>
+                                        <input type="radio" id="normalize-false" name="normalize" value="false">
                                         <label for="normalize-false">Off</label>
                                     </div>
                                 </div>
@@ -309,7 +309,7 @@
                                         and <code
                                             style="font-family: 'Fira Code', monospace; font-size: 0.65rem; color: var(--accent);">KBC_log_minmax</code></span>
                                     to the exported output dataset.
-                                    <p><b>Default |</b> Off.
+                                    <p><b>Default |</b> On.
                                 </div>
                             </div>
 
@@ -323,10 +323,9 @@
                                 </div>
                                 <div class="input-container" style="justify-content: center;">
                                     <div class="radio-toggles">
-                                        <input type="radio" id="reduced-true" name="use_reduction" value="true">
+                                        <input type="radio" id="reduced-true" name="use_reduction" value="true" checked>
                                         <label for="reduced-true">Reduced</label>
-                                        <input type="radio" id="reduced-false" name="use_reduction" value="false"
-                                            checked>
+                                        <input type="radio" id="reduced-false" name="use_reduction" value="false">
                                         <label for="reduced-false">Unreduced</label>
                                     </div>
                                 </div>
@@ -339,7 +338,7 @@
                                         <b>Unreduced</b> | Calculates KBC values for each network component / road
                                         segment.| Pairity with Altafini et al, 2023 & MATLAB code.
                                         <br>
-                                        <b>Reducedd</b> | Aggregates KBC values in Degree-2 Components, scoring Kemeny
+                                        <b>Reduced</b> | Aggregates KBC values in Degree-2 Components, scoring Kemeny
                                         for the whole path. | Optimizes KBC in Angular Segment maps. Corrects
                                         geometrical/digitising errors.
                                 </div>
