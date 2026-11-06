@@ -1,5 +1,5 @@
 // drawerUI.js — Handles progress log drawer, advanced configuration card, and output folder triggers
-import { state } from './state.js';
+import { state, getApiUrl, authToken } from './state.js';
 
 export function toggleLog() {
     state.logOpen = !state.logOpen;
@@ -46,7 +46,9 @@ export function openOutputsFolder() {
     const btn = document.getElementById("open-outputs-btn");
     if (!btn) return;
     btn.disabled = true;
-    fetch("/open_outputs")
+    fetch(getApiUrl("/open_outputs"), {
+        headers: { "X-KBC-Auth": authToken }
+    })
         .then(res => {
             if (!res.ok) {
                 throw new Error(`HTTP error ${res.status}`);
@@ -68,7 +70,9 @@ export function openOutputsFolder() {
 export function openDatasetsFolder(btnElement) {
     const btn = btnElement || document.getElementById("open-datasets-btn");
     if (btn) btn.disabled = true;
-    fetch("/open_datasets")
+    fetch(getApiUrl("/open_datasets"), {
+        headers: { "X-KBC-Auth": authToken }
+    })
         .then(res => {
             if (!res.ok) {
                 throw new Error(`HTTP error ${res.status}`);

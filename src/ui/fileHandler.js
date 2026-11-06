@@ -1,5 +1,5 @@
 // fileHandler.js — Manages file dragging, dropzone triggers, and queue rendering
-import { state } from './state.js';
+import { state, getApiUrl, authToken } from './state.js';
 
 export function handleFilesSelection(files) {
     if (files.length === 0) return;
@@ -111,7 +111,9 @@ document.addEventListener("DOMContentLoaded", () => {
             if (isDialogOpen) return;
             isDialogOpen = true;
 
-            fetch("/select_files")
+            fetch(getApiUrl("/select_files"), {
+                headers: { "X-KBC-Auth": authToken }
+            })
                 .then(res => res.json())
                 .then(data => {
                     isDialogOpen = false;

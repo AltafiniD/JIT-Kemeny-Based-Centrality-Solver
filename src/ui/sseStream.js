@@ -1,11 +1,11 @@
 // sseStream.js — Receives Server-Sent Events (SSE) updates and renders progress metrics
-import { state } from './state.js';
+import { state, getApiUrl, authToken } from './state.js';
 import { toggleLog } from './drawerUI.js';
 
 export function startLogsStream() {
     if (state.sseSource) state.sseSource.close();
 
-    state.sseSource = new EventSource("/stream_logs");
+    state.sseSource = new EventSource(getApiUrl("/stream_logs"));
     const logsContainer = document.getElementById("terminal-logs");
     const barFill = document.getElementById("bar-fill");
     const icoIcon = document.getElementById("ico-icon");
@@ -132,7 +132,10 @@ export function startLogsStream() {
 }
 
 export function resetDrawer() {
-    fetch("/reset", { method: "POST" })
+    fetch(getApiUrl("/reset"), { 
+        method: "POST",
+        headers: { "X-KBC-Auth": authToken }
+    })
         .then(res => res.json())
         .then(data => {
             const logsContainer = document.getElementById("terminal-logs");

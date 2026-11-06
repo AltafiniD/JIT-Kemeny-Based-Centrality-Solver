@@ -21,11 +21,15 @@ if sys.platform == "win32":
 import json
 import email
 import time
+import secrets
 import threading
 import webbrowser
-from urllib.parse import urlparse, unquote
+from urllib.parse import urlparse, unquote, parse_qs
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from socketserver import ThreadingMixIn
+
+# Cryptographically random session token to isolate the local visualizer and block unauthorized requests
+SESSION_TOKEN = os.environ.get("KBC_SESSION_TOKEN") or secrets.token_hex(32)
 
 class ThreadingHTTPServer(ThreadingMixIn, HTTPServer):
     daemon_threads = True
@@ -102,6 +106,66 @@ def update_gui_progress(pct, label=None, sub_label=None):
 class KemenyGUIHandler(BaseHTTPRequestHandler):
     def log_message(self, format, *args):
         pass # Suppress standard HTTP logger noise in the console
+
+    def send_security_headers(self):
+        port = self.server.server_address[1]
+        self.send_header("Access-Control-Allow-Origin", f"http://127.0.0.1:{port}")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, X-KBC-Auth")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Content-Security-Policy", "default-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://fonts.gstatic.com; connect-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; frame-ancestors 'none';")
+
+    def do_OPTIONS(self):
+        port = self.server.server_address[1]
+        self.send_response(204)
+        self.send_header("Access-Control-Allow-Origin", f"http://127.0.0.1:{port}")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, X-KBC-Auth")
+        self.send_header("Access-Control-Max-Age", "86400")
+        self.end_headers()
+
+    def validate_request(self):
+        port = self.server.server_address[1]
+
+        # 1. Host header validation (prevent DNS rebinding attacks)
+        host = self.headers.get("Host", "")
+        allowed_hosts = [f"127.0.0.1:{port}", f"localhost:{port}", "127.0.0.1", "localhost"]
+        if host and host not in allowed_hosts:
+            self.send_response(400)
+            self.send_header("Content-Type", "application/json")
+            self.send_security_headers()
+            self.end_headers()
+            self.wfile.write(json.dumps({"error": "Bad Request: Invalid Host header"}).encode("utf-8"))
+            return False
+
+        # 2. Origin header validation if present (prevent cross-site requests)
+        origin = self.headers.get("Origin", "")
+        if origin:
+            allowed_origins = [f"http://127.0.0.1:{port}", f"http://localhost:{port}"]
+            if origin not in allowed_origins:
+                self.send_response(403)
+                self.send_header("Content-Type", "application/json")
+                self.send_security_headers()
+                self.end_headers()
+                self.wfile.write(json.dumps({"error": "Forbidden: Cross-origin access blocked"}).encode("utf-8"))
+                return False
+
+        # 3. Cryptographic Token validation (prevent unauthorized requests)
+        parsed = urlparse(self.path)
+        req_token = self.headers.get("X-KBC-Auth", "")
+        if not req_token:
+            query_params = parse_qs(parsed.query)
+            req_token = query_params.get("token", [""])[0]
+
+        if not req_token or not secrets.compare_digest(req_token, SESSION_TOKEN):
+            self.send_response(403)
+            self.send_header("Content-Type", "application/json")
+            self.send_security_headers()
+            self.end_headers()
+            self.wfile.write(json.dumps({"error": "Unauthorized: Invalid or missing session token"}).encode("utf-8"))
+            return False
+
+        return True
         
     def do_GET(self):
         parsed = urlparse(self.path)
@@ -109,11 +173,14 @@ class KemenyGUIHandler(BaseHTTPRequestHandler):
         
         # 1. Server-Sent Events (SSE) Live log stream
         if path == "/stream_logs":
+            if not self.validate_request():
+                return
+
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")
             self.send_header("Cache-Control", "no-cache")
             self.send_header("Connection", "keep-alive")
-            self.send_header("Access-Control-Allow-Origin", f"http://127.0.0.1:{self.server.server_address[1]}")
+            self.send_security_headers()
             self.end_headers()
             
             last_idx = 0
@@ -203,14 +270,29 @@ class KemenyGUIHandler(BaseHTTPRequestHandler):
                     
         # 2. Serve Premium Embedded Web App from separate index.html
         elif path in ("/", "/index.html"):
+            host = self.headers.get("Host", "")
+            port = self.server.server_address[1]
+            allowed_hosts = [f"127.0.0.1:{port}", f"localhost:{port}", "127.0.0.1", "localhost"]
+            if host and host not in allowed_hosts:
+                self.send_response(400)
+                self.end_headers()
+                return
+
             html_path = os.path.join(get_server_base_dir(), "index.html")
             try:
                 with open(html_path, "r", encoding="utf-8") as f:
-                    content = f.read().encode("utf-8")
+                    html_text = f.read()
+
+                # Inject session token into HTML head so local visualizer can authenticate
+                token_script = f'<script>window.__KBC_AUTH_TOKEN__ = "{SESSION_TOKEN}";</script>\n</head>'
+                if "</head>" in html_text:
+                    html_text = html_text.replace("</head>", token_script, 1)
+
+                content = html_text.encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.send_header("Content-Length", str(len(content)))
-                self.send_header("Access-Control-Allow-Origin", f"http://127.0.0.1:{self.server.server_address[1]}")
+                self.send_security_headers()
                 self.end_headers()
                 self.wfile.write(content)
             except Exception as e:
@@ -220,13 +302,14 @@ class KemenyGUIHandler(BaseHTTPRequestHandler):
                 self.send_response(500)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.send_header("Content-Length", str(len(err_content)))
-                self.send_header("Access-Control-Allow-Origin", f"http://127.0.0.1:{self.server.server_address[1]}")
+                self.send_security_headers()
                 self.end_headers()
                 self.wfile.write(err_content)
                 
         # 2b. Serve JavaScript modules and CSS stylesheets from /src/ directory securely
         elif path.startswith("/src/") and (path.endswith(".js") or path.endswith(".css")):
             base_dir = get_server_base_dir()
+            real_base = os.path.realpath(base_dir)
             clean_path = path.lstrip("/")
             file_path = os.path.join(base_dir, clean_path)
             
@@ -235,25 +318,33 @@ class KemenyGUIHandler(BaseHTTPRequestHandler):
                 requested_file = os.path.basename(path)
                 file_path = os.path.join(base_dir, "src", "ui", requested_file)
             
-            if os.path.exists(file_path):
+            real_file = os.path.realpath(file_path)
+            # Enforce path containment inside workspace (prevents path traversal)
+            if not real_file.startswith(real_base):
+                self.send_response(403)
+                self.send_security_headers()
+                self.end_headers()
+                return
+
+            if os.path.exists(real_file):
                 try:
-                    with open(file_path, "r", encoding="utf-8") as f:
+                    with open(real_file, "r", encoding="utf-8") as f:
                         content = f.read().encode("utf-8")
                     self.send_response(200)
                     mime = "application/javascript; charset=utf-8" if path.endswith(".js") else "text/css; charset=utf-8"
                     self.send_header("Content-Type", mime)
                     self.send_header("Content-Length", str(len(content)))
-                    self.send_header("Access-Control-Allow-Origin", f"http://127.0.0.1:{self.server.server_address[1]}")
+                    self.send_security_headers()
                     self.end_headers()
                     self.wfile.write(content)
                 except Exception as e:
-                    print(f"[ERROR] Failed to serve static file {file_path}: {e}", file=sys.stderr)
+                    print(f"[ERROR] Failed to serve static file {real_file}: {e}", file=sys.stderr)
                     self.send_response(500)
-                    self.send_header("Access-Control-Allow-Origin", f"http://127.0.0.1:{self.server.server_address[1]}")
+                    self.send_security_headers()
                     self.end_headers()
             else:
                 self.send_response(404)
-                self.send_header("Access-Control-Allow-Origin", f"http://127.0.0.1:{self.server.server_address[1]}")
+                self.send_security_headers()
                 self.end_headers()
                 
         # 3. Serve the Julia logo SVG asset dynamically from the solver root
@@ -266,17 +357,17 @@ class KemenyGUIHandler(BaseHTTPRequestHandler):
                     self.send_response(200)
                     self.send_header("Content-Type", "image/svg+xml; charset=utf-8")
                     self.send_header("Content-Length", str(len(content)))
-                    self.send_header("Access-Control-Allow-Origin", f"http://127.0.0.1:{self.server.server_address[1]}")
+                    self.send_security_headers()
                     self.end_headers()
                     self.wfile.write(content)
                 except Exception as e:
                     print(f"[ERROR] Failed to serve SVG logo: {e}", file=sys.stderr)
                     self.send_response(500)
-                    self.send_header("Access-Control-Allow-Origin", f"http://127.0.0.1:{self.server.server_address[1]}")
+                    self.send_security_headers()
                     self.end_headers()
             else:
                 self.send_response(404)
-                self.send_header("Access-Control-Allow-Origin", f"http://127.0.0.1:{self.server.server_address[1]}")
+                self.send_security_headers()
                 self.end_headers()
  
         # 4. Serve the Julia logo PNG as a fallback asset
@@ -289,21 +380,24 @@ class KemenyGUIHandler(BaseHTTPRequestHandler):
                     self.send_response(200)
                     self.send_header("Content-Type", "image/png")
                     self.send_header("Content-Length", str(len(content)))
-                    self.send_header("Access-Control-Allow-Origin", f"http://127.0.0.1:{self.server.server_address[1]}")
+                    self.send_security_headers()
                     self.end_headers()
                     self.wfile.write(content)
                 except Exception as e:
                     print(f"[ERROR] Failed to serve PNG logo: {e}", file=sys.stderr)
                     self.send_response(500)
-                    self.send_header("Access-Control-Allow-Origin", f"http://127.0.0.1:{self.server.server_address[1]}")
+                    self.send_security_headers()
                     self.end_headers()
             else:
                 self.send_response(404)
-                self.send_header("Access-Control-Allow-Origin", f"http://127.0.0.1:{self.server.server_address[1]}")
+                self.send_security_headers()
                 self.end_headers()
             
-        # 5. Open outputs folder in file explorer
+        # 5. Open outputs folder in file explorer (Protected action)
         elif path == "/open_outputs":
+            if not self.validate_request():
+                return
+
             outputs_dir = os.path.join(get_server_base_dir(), "outputs")
             os.makedirs(outputs_dir, exist_ok=True)
             status = "success"
@@ -322,12 +416,15 @@ class KemenyGUIHandler(BaseHTTPRequestHandler):
                 error = str(e)
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
-            self.send_header("Access-Control-Allow-Origin", f"http://127.0.0.1:{self.server.server_address[1]}")
+            self.send_security_headers()
             self.end_headers()
             self.wfile.write(json.dumps({"status": status, "error": error}).encode("utf-8"))
 
-        # 5b. Open datasets folder in file explorer
+        # 5b. Open datasets folder in file explorer (Protected action)
         elif path == "/open_datasets":
+            if not self.validate_request():
+                return
+
             datasets_dir = os.path.join(get_server_base_dir(), "datasets")
             os.makedirs(datasets_dir, exist_ok=True)
             status = "success"
@@ -346,12 +443,15 @@ class KemenyGUIHandler(BaseHTTPRequestHandler):
                 error = str(e)
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
-            self.send_header("Access-Control-Allow-Origin", f"http://127.0.0.1:{self.server.server_address[1]}")
+            self.send_security_headers()
             self.end_headers()
             self.wfile.write(json.dumps({"status": status, "error": error}).encode("utf-8"))
 
-        # 6. Open native Tkinter file picker landing in the datasets/ folder
+        # 6. Open native Tkinter file picker landing in the datasets/ folder (Protected action)
         elif path == "/select_files":
+            if not self.validate_request():
+                return
+
             files_data = []
             success = True
             error = None
@@ -389,14 +489,17 @@ class KemenyGUIHandler(BaseHTTPRequestHandler):
                 error = str(e)
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
-            self.send_header("Access-Control-Allow-Origin", f"http://127.0.0.1:{self.server.server_address[1]}")
+            self.send_security_headers()
             self.end_headers()
             self.wfile.write(json.dumps({"files": files_data, "success": success, "error": error}).encode("utf-8"))
 
         elif path == "/shutdown":
+            if not self.validate_request():
+                return
+
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
-            self.send_header("Access-Control-Allow-Origin", f"http://127.0.0.1:{self.server.server_address[1]}")
+            self.send_security_headers()
             self.end_headers()
             self.wfile.write(json.dumps({"status": "shutdown"}).encode("utf-8"))
             self.wfile.flush()
@@ -409,10 +512,13 @@ class KemenyGUIHandler(BaseHTTPRequestHandler):
 
         else:
             self.send_response(404)
-            self.send_header("Access-Control-Allow-Origin", f"http://127.0.0.1:{self.server.server_address[1]}")
+            self.send_security_headers()
             self.end_headers()
  
     def do_POST(self):
+        if not self.validate_request():
+            return
+
         parsed = urlparse(self.path)
         if parsed.path == "/run":
             content_type = self.headers.get("Content-Type", "")
@@ -429,7 +535,7 @@ class KemenyGUIHandler(BaseHTTPRequestHandler):
                 if len(boundary_parts) < 2:
                     self.send_response(400)
                     self.send_header("Content-Type", "application/json")
-                    self.send_header("Access-Control-Allow-Origin", f"http://127.0.0.1:{self.server.server_address[1]}")
+                    self.send_security_headers()
                     self.end_headers()
                     self.wfile.write(json.dumps({"error": "Invalid multipart boundary"}).encode("utf-8"))
                     return
@@ -470,7 +576,7 @@ class KemenyGUIHandler(BaseHTTPRequestHandler):
                         if ext not in ALLOWED_EXTENSIONS:
                             self.send_response(400)
                             self.send_header("Content-Type", "application/json")
-                            self.send_header("Access-Control-Allow-Origin", f"http://127.0.0.1:{self.server.server_address[1]}")
+                            self.send_security_headers()
                             self.end_headers()
                             self.wfile.write(json.dumps({"error": f"File type '{ext}' not allowed. Supported formats: GPKG, GeoJSON, Parquet, CSV."}).encode("utf-8"))
                             return
@@ -512,7 +618,7 @@ class KemenyGUIHandler(BaseHTTPRequestHandler):
                 else:
                     self.send_response(400)
                     self.send_header("Content-Type", "application/json")
-                    self.send_header("Access-Control-Allow-Origin", f"http://127.0.0.1:{self.server.server_address[1]}")
+                    self.send_security_headers()
                     self.end_headers()
                     self.wfile.write(json.dumps({"error": "No files uploaded and no paths specified."}).encode("utf-8"))
                     return
@@ -547,7 +653,7 @@ class KemenyGUIHandler(BaseHTTPRequestHandler):
             if not input_files:
                 self.send_response(400)
                 self.send_header("Content-Type", "application/json")
-                self.send_header("Access-Control-Allow-Origin", f"http://127.0.0.1:{self.server.server_address[1]}")
+                self.send_security_headers()
                 self.end_headers()
                 self.wfile.write(json.dumps({"error": "No valid existing files found to process inside the sandbox."}).encode("utf-8"))
                 return
@@ -654,7 +760,7 @@ class KemenyGUIHandler(BaseHTTPRequestHandler):
             
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
-            self.send_header("Access-Control-Allow-Origin", f"http://127.0.0.1:{self.server.server_address[1]}")
+            self.send_security_headers()
             self.end_headers()
             self.wfile.write(json.dumps({"status": "launched", "total_files": total_files}).encode("utf-8"))
   
@@ -671,14 +777,14 @@ class KemenyGUIHandler(BaseHTTPRequestHandler):
                 gui_state["files_status"] = {}
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
-            self.send_header("Access-Control-Allow-Origin", f"http://127.0.0.1:{self.server.server_address[1]}")
+            self.send_security_headers()
             self.end_headers()
             self.wfile.write(json.dumps({"status": "reset"}).encode("utf-8"))
             
         elif parsed.path == "/shutdown":
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
-            self.send_header("Access-Control-Allow-Origin", f"http://127.0.0.1:{self.server.server_address[1]}")
+            self.send_security_headers()
             self.end_headers()
             self.wfile.write(json.dumps({"status": "shutdown"}).encode("utf-8"))
             self.wfile.flush()
@@ -691,7 +797,7 @@ class KemenyGUIHandler(BaseHTTPRequestHandler):
             
         else:
             self.send_response(404)
-            self.send_header("Access-Control-Allow-Origin", f"http://127.0.0.1:{self.server.server_address[1]}")
+            self.send_security_headers()
             self.end_headers()
  
 def is_process_running(pid):
@@ -721,7 +827,8 @@ def is_process_running(pid):
 def clear_orphaned_server(port):
     try:
         import urllib.request
-        req = urllib.request.Request(f"http://127.0.0.1:{port}/shutdown", method="POST")
+        req = urllib.request.Request(f"http://127.0.0.1:{port}/shutdown?token={SESSION_TOKEN}", method="POST")
+        req.add_header("X-KBC-Auth", SESSION_TOKEN)
         with urllib.request.urlopen(req, timeout=0.2) as response:
             response.read()
         time.sleep(0.4) # Wait for port release
@@ -766,8 +873,8 @@ def run_gui_server(port, pipeline_fn):
             else:
                 raise e
     
-    # Automatically open local browser page
-    url = f"http://127.0.0.1:{bind_port}"
+    # Automatically open local browser page with session token
+    url = f"http://127.0.0.1:{bind_port}/?token={SESSION_TOKEN}"
     print(f"KBC Solver GUI > Opening browser page at: {url}")
     
     def open_browser():

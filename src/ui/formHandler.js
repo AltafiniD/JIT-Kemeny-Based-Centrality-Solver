@@ -1,5 +1,5 @@
 // formHandler.js — Intercepts KBC form submission and forwards request payloads
-import { state } from './state.js';
+import { state, getApiUrl, authToken } from './state.js';
 import { startLogsStream } from './sseStream.js';
 import { toggleLog } from './drawerUI.js';
 
@@ -30,9 +30,12 @@ document.addEventListener("DOMContentLoaded", () => {
                     normalize: normalizeVal
                 };
 
-                requestPromise = fetch("/run", {
+                requestPromise = fetch(getApiUrl("/run"), {
                     method: "POST",
-                    headers: { "Content-Type": "application/json" },
+                    headers: { 
+                        "Content-Type": "application/json",
+                        "X-KBC-Auth": authToken
+                    },
                     body: JSON.stringify(params)
                 });
             } else {
@@ -51,9 +54,12 @@ document.addEventListener("DOMContentLoaded", () => {
                         normalize: normalizeVal
                     };
 
-                    requestPromise = fetch("/run", {
+                    requestPromise = fetch(getApiUrl("/run"), {
                         method: "POST",
-                        headers: { "Content-Type": "application/json" },
+                        headers: { 
+                            "Content-Type": "application/json",
+                            "X-KBC-Auth": authToken
+                        },
                         body: JSON.stringify(params)
                     });
                 } else {
@@ -65,8 +71,11 @@ document.addEventListener("DOMContentLoaded", () => {
                     formData.append("reg", regFactor);
                     formData.append("normalize", normalizeVal);
 
-                    requestPromise = fetch("/run", {
+                    requestPromise = fetch(getApiUrl("/run"), {
                         method: "POST",
+                        headers: {
+                            "X-KBC-Auth": authToken
+                        },
                         body: formData
                     });
                 }

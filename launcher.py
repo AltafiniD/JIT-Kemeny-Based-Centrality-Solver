@@ -31,6 +31,8 @@ if sys.platform == "win32":
             pass
 
 import time
+import shutil
+import secrets
 import subprocess
 import threading
 import webbrowser
@@ -41,6 +43,7 @@ from tkinter import ttk, messagebox
 server_process = None
 server_port = 8000
 running = True
+session_token = secrets.token_hex(32)
 
 python_executable_path = None
 
@@ -53,80 +56,55 @@ def get_python_cmd(force_refresh=False):
 
     # If bundled, sys.executable is the launcher exe, not python.
     # Otherwise, sys.executable is python itself.
-    candidates = []
     if not getattr(sys, "frozen", False):
-        candidates.append(sys.executable)
+        try:
+            subprocess.check_call([sys.executable, "--version"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            python_executable_path = sys.executable
+            return sys.executable
+        except Exception:
+            pass
     
-    # 1. Try standard path commands first (using shell=True for aliases)
+    # 1. Try standard path commands using shutil.which (cleanly resolves PATH without invoking a shell)
+    for cmd in ["python3", "python"]:
+        resolved = shutil.which(cmd)
+        if resolved:
+            if sys.platform == "win32" and not resolved.lower().endswith("python.exe"):
+                continue
+            try:
+                subprocess.check_call([resolved, "--version"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                python_executable_path = resolved
+                return resolved
+            except Exception:
+                pass
+
+    # 2. Try direct commands without shell
     for cmd in ["python3", "python"]:
         try:
-            subprocess.check_call(
-                f"{cmd} --version",
-                shell=True,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL
-            )
+            subprocess.check_call([cmd, "--version"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             python_executable_path = cmd
             return cmd
         except Exception:
             pass
 
-    # 2. Try Windows 'where' (Windows) or 'which' (Unix)
-    if sys.platform == "win32":
-        try:
-            out = subprocess.check_output("where python", shell=True, text=True, stderr=subprocess.DEVNULL)
-            paths = [p.strip() for p in out.split('\n') if p.strip()]
-            for p in paths:
-                if os.path.exists(p) and not p.lower().endswith("python.exe"):
-                    # skip python shims that open store
-                    continue
-                # Test the executable
-                try:
-                    subprocess.check_call([p, "--version"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                    python_executable_path = p
-                    return p
-                except Exception:
-                    pass
-        except Exception:
-            pass
-    else:
-        for cmd in ["python3", "python"]:
-            try:
-                out = subprocess.check_output(["which", cmd], text=True, stderr=subprocess.DEVNULL)
-                p = out.strip()
-                if os.path.exists(p):
-                    subprocess.check_call([p, "--version"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                    python_executable_path = p
-                    return p
-            except Exception:
-                pass
-
-    # 3. Fallback scan standard directories (including other user profile directories)
+    # 3. Fallback scan standard local directories for current user and system (without scanning other user profiles)
     if sys.platform == "win32":
         import glob
         local_appdata = os.environ.get("LOCALAPPDATA", "")
+        userprofile = os.environ.get("USERPROFILE", "")
         program_files = os.environ.get("ProgramFiles", "")
+        program_files_x86 = os.environ.get("ProgramFiles(x86)", "")
         
         dir_candidates = []
-        try:
-            for user_dir in glob.glob("C:\\Users\\*"):
-                if os.path.basename(user_dir).lower() in ("all users", "default", "default user", "public", "desktop.ini"):
-                    continue
-                # Local User Program installations: AppData/Local/Programs/Python/Python*/python.exe
-                local_py_pattern = os.path.join(user_dir, "AppData", "Local", "Programs", "Python", "Python*", "python.exe")
-                dir_candidates.extend(glob.glob(local_py_pattern))
-                # Store/Winget shims
-                dir_candidates.append(os.path.join(user_dir, "AppData", "Local", "Microsoft", "WindowsApps", "python.exe"))
-        except Exception:
-            pass
-            
+        if userprofile:
+            dir_candidates.extend(glob.glob(os.path.join(userprofile, "AppData", "Local", "Programs", "Python", "Python*", "python.exe")))
+            dir_candidates.append(os.path.join(userprofile, "AppData", "Local", "Microsoft", "WindowsApps", "python.exe"))
         if local_appdata:
-            local_py_pattern = os.path.join(local_appdata, "Programs", "Python", "Python*", "python.exe")
-            dir_candidates.extend(glob.glob(local_py_pattern))
+            dir_candidates.extend(glob.glob(os.path.join(local_appdata, "Programs", "Python", "Python*", "python.exe")))
             dir_candidates.append(os.path.join(local_appdata, "Microsoft", "WindowsApps", "python.exe"))
         if program_files:
-            pf_py_pattern = os.path.join(program_files, "Python*", "python.exe")
-            dir_candidates.extend(glob.glob(pf_py_pattern))
+            dir_candidates.extend(glob.glob(os.path.join(program_files, "Python*", "python.exe")))
+        if program_files_x86:
+            dir_candidates.extend(glob.glob(os.path.join(program_files_x86, "Python*", "python.exe")))
 
         for p in dir_candidates:
             if os.path.exists(p):
@@ -179,7 +157,8 @@ def kill_process_tree(process):
     # Attempt graceful HTTP shutdown request first
     try:
         import urllib.request
-        req = urllib.request.Request(f"http://127.0.0.1:{server_port}/shutdown", method="POST")
+        req = urllib.request.Request(f"http://127.0.0.1:{server_port}/shutdown?token={session_token}", method="POST")
+        req.add_header("X-KBC-Auth", session_token)
         with urllib.request.urlopen(req, timeout=0.2) as response:
             response.read()
         time.sleep(0.2)
@@ -285,35 +264,20 @@ julia_executable_path = "julia"
 def check_julia_installed():
     global julia_executable_path
     
-    # 1. Try resolving using 'where' (Windows) or 'which' (Unix) to get the absolute path
-    if sys.platform == "win32":
+    # 1. Try resolving using shutil.which to get the absolute path without spawning a shell
+    path = shutil.which("julia")
+    if path and os.path.exists(path):
         try:
-            # Run 'where julia' to resolve shims/PATH
-            out = subprocess.check_output("where julia", shell=True, text=True, stderr=subprocess.DEVNULL)
-            paths = [p.strip() for p in out.split('\n') if p.strip()]
-            for p in paths:
-                if os.path.exists(p):
-                    subprocess.check_call([p, "--version"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                    julia_executable_path = p
-                    return True
-        except Exception:
-            pass
-    else:
-        try:
-            out = subprocess.check_output(["which", "julia"], text=True, stderr=subprocess.DEVNULL)
-            p = out.strip()
-            if os.path.exists(p):
-                subprocess.check_call([p, "--version"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                julia_executable_path = p
-                return True
+            subprocess.check_call([path, "--version"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            julia_executable_path = path
+            return True
         except Exception:
             pass
 
-    # 2. Try direct call via shell
+    # 2. Try direct call without shell
     try:
         subprocess.check_call(
-            "julia --version",
-            shell=True,
+            ["julia", "--version"],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL
         )
@@ -322,34 +286,27 @@ def check_julia_installed():
     except Exception:
         pass
 
-    # 3. Fallback search in standard directories (including scanning all C:\Users profiles)
+    # 3. Fallback search in standard local directories (without multi-user scanning)
     if sys.platform == "win32":
         import glob
         local_appdata = os.environ.get("LOCALAPPDATA", "")
+        userprofile = os.environ.get("USERPROFILE", "")
         program_files = os.environ.get("ProgramFiles", "")
+        program_files_x86 = os.environ.get("ProgramFiles(x86)", "")
         
         candidates = []
-        # Scan all user directories under C:\Users (handles elevated admin account mismatches)
-        try:
-            for user_dir in glob.glob("C:\\Users\\*"):
-                if os.path.basename(user_dir).lower() in ("all users", "default", "default user", "public", "desktop.ini"):
-                    continue
-                candidates.append(os.path.join(user_dir, ".juliaup", "bin", "julia.exe"))
-                candidates.append(os.path.join(user_dir, "AppData", "Local", "Microsoft", "WindowsApps", "julia.exe"))
-                local_julia_pattern = os.path.join(user_dir, "AppData", "Local", "Programs", "Julia-*", "bin", "julia.exe")
-                candidates.extend(glob.glob(local_julia_pattern))
-        except Exception:
-            pass
-
-        # Also add default paths from environment variables
+        if userprofile:
+            candidates.append(os.path.join(userprofile, ".juliaup", "bin", "julia.exe"))
+            candidates.append(os.path.join(userprofile, "AppData", "Local", "Microsoft", "WindowsApps", "julia.exe"))
+            candidates.extend(glob.glob(os.path.join(userprofile, "AppData", "Local", "Programs", "Julia-*", "bin", "julia.exe")))
         if local_appdata:
             candidates.append(os.path.join(local_appdata, "Microsoft", "WindowsApps", "julia.exe"))
-            local_julia_pattern = os.path.join(local_appdata, "Programs", "Julia-*", "bin", "julia.exe")
-            candidates.extend(glob.glob(local_julia_pattern))
+            candidates.extend(glob.glob(os.path.join(local_appdata, "Programs", "Julia-*", "bin", "julia.exe")))
         if program_files:
-            pf_julia_pattern = os.path.join(program_files, "Julia-*", "bin", "julia.exe")
-            candidates.extend(glob.glob(pf_julia_pattern))
+            candidates.extend(glob.glob(os.path.join(program_files, "Julia-*", "bin", "julia.exe")))
             candidates.append(os.path.join(program_files, "Julia", "bin", "julia.exe"))
+        if program_files_x86:
+            candidates.extend(glob.glob(os.path.join(program_files_x86, "Julia-*", "bin", "julia.exe")))
 
         for path in candidates:
             if os.path.exists(path):
@@ -729,7 +686,7 @@ def create_gui(script_dir):
         btn_exit.state(["!disabled"])
         
     def open_browser():
-        webbrowser.open(f"http://127.0.0.1:{server_port}")
+        webbrowser.open(f"http://127.0.0.1:{server_port}/?token={session_token}")
         
     btn_browser.configure(command=open_browser)
     
@@ -760,6 +717,7 @@ def create_gui(script_dir):
                 env = os.environ.copy()
                 env["JIT_LAUNCHER_PID"] = str(os.getpid())
                 env["JULIA_EXECUTABLE_PATH"] = julia_executable_path
+                env["KBC_SESSION_TOKEN"] = session_token
                 server_process = subprocess.Popen(
                     [py_cmd, "-u", solver_py, "--gui"],
                     stdout=subprocess.PIPE,
