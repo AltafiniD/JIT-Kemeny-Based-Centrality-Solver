@@ -608,13 +608,13 @@ class KemenyGUIHandler(BaseHTTPRequestHandler):
                     base_dir = get_server_base_dir()
                     real_base = os.path.realpath(base_dir)
                     for p in paths:
-                        if os.path.exists(p):
+                        if os.path.exists(p) and os.path.isfile(p):
                             real_p = os.path.realpath(p)
-                            # Sandbox validation (H2)
-                            if real_p.startswith(real_base):
+                            _, ext = os.path.splitext(real_p.lower())
+                            if ext in ALLOWED_EXTENSIONS:
                                 input_files.append(real_p)
                             else:
-                                print(f"[WARN] Path blocked (outside workspace sandbox): {p}", file=sys.stderr)
+                                print(f"[WARN] File blocked (unsupported extension): {p}", file=sys.stderr)
                 else:
                     self.send_response(400)
                     self.send_header("Content-Type", "application/json")
@@ -641,13 +641,13 @@ class KemenyGUIHandler(BaseHTTPRequestHandler):
                     base_dir = get_server_base_dir()
                     real_base = os.path.realpath(base_dir)
                     for p in paths:
-                        if os.path.exists(p):
+                        if os.path.exists(p) and os.path.isfile(p):
                             real_p = os.path.realpath(p)
-                            # Sandbox validation (H2)
-                            if real_p.startswith(real_base):
+                            _, ext = os.path.splitext(real_p.lower())
+                            if ext in ALLOWED_EXTENSIONS:
                                 input_files.append(real_p)
                             else:
-                                print(f"[WARN] Path blocked (outside workspace sandbox): {p}", file=sys.stderr)
+                                print(f"[WARN] File blocked (unsupported extension): {p}", file=sys.stderr)
  
             # Validate at least one file was found
             if not input_files:
@@ -655,7 +655,7 @@ class KemenyGUIHandler(BaseHTTPRequestHandler):
                 self.send_header("Content-Type", "application/json")
                 self.send_security_headers()
                 self.end_headers()
-                self.wfile.write(json.dumps({"error": "No valid existing files found to process inside the sandbox."}).encode("utf-8"))
+                self.wfile.write(json.dumps({"error": "No valid existing files with supported formats (.gpkg, .geojson, .parquet, .csv) found to process."}).encode("utf-8"))
                 return
   
             outputs_dir = os.path.join(get_server_base_dir(), "outputs")

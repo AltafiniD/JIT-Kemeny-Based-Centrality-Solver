@@ -118,6 +118,52 @@ def get_python_cmd(force_refresh=False):
                 except Exception:
                     continue
 
+    elif sys.platform == "darwin":
+        import glob
+        dir_candidates = [
+            "/opt/homebrew/bin/python3",
+            "/usr/local/bin/python3",
+            "/usr/bin/python3",
+            os.path.expanduser("~/miniconda3/bin/python3"),
+            os.path.expanduser("~/miniconda3/bin/python"),
+            os.path.expanduser("~/anaconda3/bin/python3"),
+            os.path.expanduser("~/anaconda3/bin/python"),
+            os.path.expanduser("~/.pyenv/shims/python3"),
+            os.path.expanduser("~/.local/bin/python3"),
+        ]
+        dir_candidates.extend(glob.glob("/opt/homebrew/opt/python@3.*/bin/python3"))
+        dir_candidates.extend(glob.glob("/Library/Frameworks/Python.framework/Versions/3.*/bin/python3"))
+        for p in dir_candidates:
+            if os.path.exists(p):
+                try:
+                    subprocess.check_call([p, "--version"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    python_executable_path = p
+                    return p
+                except Exception:
+                    continue
+    else: # Linux
+        import glob
+        dir_candidates = [
+            "/usr/bin/python3",
+            "/usr/local/bin/python3",
+            os.path.expanduser("~/.local/bin/python3"),
+            os.path.expanduser("~/miniconda3/bin/python3"),
+            os.path.expanduser("~/miniconda3/bin/python"),
+            os.path.expanduser("~/anaconda3/bin/python3"),
+            os.path.expanduser("~/anaconda3/bin/python"),
+            os.path.expanduser("~/.pyenv/shims/python3"),
+        ]
+        dir_candidates.extend(glob.glob("/usr/bin/python3.*"))
+        dir_candidates.extend(glob.glob("/usr/local/bin/python3.*"))
+        for p in dir_candidates:
+            if os.path.exists(p):
+                try:
+                    subprocess.check_call([p, "--version"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    python_executable_path = p
+                    return p
+                except Exception:
+                    continue
+
     python_executable_path = "python3" if sys.platform != "win32" else "python"
     return python_executable_path
 
@@ -324,10 +370,43 @@ def check_julia_installed():
     elif sys.platform == "darwin":
         import glob
         candidates = [
-            "/usr/local/bin/julia",
+            os.path.expanduser("~/.juliaup/bin/julia"),
             "/opt/homebrew/bin/julia",
+            "/usr/local/bin/julia",
+            os.path.expanduser("~/bin/julia"),
+            os.path.expanduser("~/.local/bin/julia"),
         ]
         candidates.extend(glob.glob("/Applications/Julia-*.app/Contents/Resources/julia/bin/julia"))
+        candidates.extend(glob.glob("/Applications/Julia.app/Contents/Resources/julia/bin/julia"))
+        candidates.extend(glob.glob(os.path.expanduser("~/Applications/Julia-*.app/Contents/Resources/julia/bin/julia")))
+        candidates.extend(glob.glob(os.path.expanduser("~/Applications/Julia.app/Contents/Resources/julia/bin/julia")))
+        candidates.extend(glob.glob("/Applications/Julia-*.app/Contents/MacOS/Julia"))
+        for path in candidates:
+            if os.path.exists(path):
+                try:
+                    subprocess.check_call(
+                        [path, "--version"],
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL
+                    )
+                    julia_executable_path = path
+                    return True
+                except Exception:
+                    continue
+
+    else: # Linux / other Unix
+        import glob
+        candidates = [
+            os.path.expanduser("~/.juliaup/bin/julia"),
+            os.path.expanduser("~/.local/bin/julia"),
+            os.path.expanduser("~/bin/julia"),
+            "/usr/bin/julia",
+            "/usr/local/bin/julia",
+            "/snap/bin/julia",
+        ]
+        candidates.extend(glob.glob("/opt/julia*/bin/julia"))
+        candidates.extend(glob.glob(os.path.expanduser("~/julia*/bin/julia")))
+        candidates.extend(glob.glob(os.path.expanduser("~/.local/share/julia*/bin/julia")))
         for path in candidates:
             if os.path.exists(path):
                 try:
@@ -367,7 +446,15 @@ def install_dependencies(requirements_path):
         )
         return True
     except Exception:
-        return False
+        try:
+            subprocess.check_call(
+                [py_cmd, "-m", "pip", "install", "--break-system-packages", "-r", requirements_path],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL
+            )
+            return True
+        except Exception:
+            return False
 
 def create_gui(script_dir):
     global server_process, server_port, running
@@ -695,17 +782,21 @@ def create_gui(script_dir):
         set_state_starting("Configuring dependencies...")
         
         solver_py = os.path.join(script_dir, "kemeny_solver.py")
-        creation_flags = 0x08000000 if sys.platform == "win32" else 0
+        popen_kwargs = {"creationflags": 0x08000000} if sys.platform == "win32" else {}
         
         def run_setup_and_start():
             # 1. Automatically instantiate and precompile Julia project package environment
             root.after(0, lambda: status_val.configure(text="Instantiating Julia modules..."))
+            extra_env = os.environ.copy()
+            if os.path.isabs(julia_executable_path):
+                extra_env["PATH"] = os.path.dirname(julia_executable_path) + os.pathsep + extra_env.get("PATH", "")
             try:
                 subprocess.check_call(
                     [julia_executable_path, "--project=" + script_dir, "-e", "using Pkg; Pkg.instantiate(); Pkg.precompile()"],
                     stdout=subprocess.DEVNULL,
                     stderr=subprocess.DEVNULL,
-                    creationflags=creation_flags
+                    env=extra_env,
+                    **popen_kwargs
                 )
             except Exception:
                 pass
@@ -718,14 +809,21 @@ def create_gui(script_dir):
                 env["JIT_LAUNCHER_PID"] = str(os.getpid())
                 env["JULIA_EXECUTABLE_PATH"] = julia_executable_path
                 env["KBC_SESSION_TOKEN"] = session_token
+                extra_paths = []
+                if os.path.isabs(julia_executable_path):
+                    extra_paths.append(os.path.dirname(julia_executable_path))
+                if os.path.isabs(py_cmd):
+                    extra_paths.append(os.path.dirname(py_cmd))
+                if extra_paths:
+                    env["PATH"] = os.pathsep.join(extra_paths) + os.pathsep + env.get("PATH", "")
                 server_process = subprocess.Popen(
                     [py_cmd, "-u", solver_py, "--gui"],
                     stdout=subprocess.PIPE,
                     stderr=subprocess.STDOUT,
                     text=True,
                     bufsize=1,
-                    creationflags=creation_flags,
-                    env=env
+                    env=env,
+                    **popen_kwargs
                 )
             except Exception as e:
                 root.after(0, lambda: status_val.configure(text=f"Failed to start: {e}", foreground="#ef4444"))
@@ -987,15 +1085,26 @@ class DependencyWizard:
             py_found = self.check_python()
             if not py_found:
                 self.set_row_state("python", "Installing...", "#f59e0b", "⏳", "#f59e0b")
-                self.log("Installing Python 3.13 via winget (requires Windows administrator approval)...")
-                # Run winget installer
-                subprocess.check_call(
-                    ["winget", "install", "--id", "Python.Python.3.13", "--silent",
-                     "--accept-source-agreements", "--accept-package-agreements",
-                     "--override", "/quiet InstallAllUsers=1 PrependPath=1"],
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL
-                )
+                if sys.platform == "win32":
+                    self.log("Installing Python 3.13 via winget (requires Windows administrator approval)...")
+                    subprocess.check_call(
+                        ["winget", "install", "--id", "Python.Python.3.13", "--silent",
+                         "--accept-source-agreements", "--accept-package-agreements",
+                         "--override", "/quiet InstallAllUsers=1 PrependPath=1"],
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL
+                    )
+                elif sys.platform == "darwin":
+                    brew_path = shutil.which("brew") or ("/opt/homebrew/bin/brew" if os.path.exists("/opt/homebrew/bin/brew") else None) or ("/usr/local/bin/brew" if os.path.exists("/usr/local/bin/brew") else None)
+                    if brew_path:
+                        self.log("Installing Python 3 via Homebrew...")
+                        subprocess.check_call([brew_path, "install", "python"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    else:
+                        webbrowser.open("https://www.python.org/downloads/macos/")
+                        raise Exception("Python is missing. Please install Python 3 from https://python.org or run 'brew install python', then click Retry Setup.")
+                else: # linux
+                    raise Exception("Python is missing. Please install python3, python3-pip, and python3-tk via your package manager (e.g. sudo apt install python3 python3-pip python3-tk), then click Retry Setup.")
+
                 py_found = self.check_python()
                 if not py_found:
                     raise Exception("Python installation could not be completed or verified.")
@@ -1009,12 +1118,54 @@ class DependencyWizard:
             julia_found = check_julia_installed()
             if not julia_found:
                 self.set_row_state("julia", "Installing...", "#f59e0b", "⏳", "#f59e0b")
-                self.log("Installing Julia Lang via winget (requires Windows administrator approval)...")
-                subprocess.check_call(
-                    ["winget", "install", "--id", "Julialang.Julia", "--silent", "--accept-source-agreements", "--accept-package-agreements"],
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL
-                )
+                if sys.platform == "win32":
+                    self.log("Installing Julia Lang via winget (requires Windows administrator approval)...")
+                    subprocess.check_call(
+                        ["winget", "install", "--id", "Julialang.Julia", "--silent", "--accept-source-agreements", "--accept-package-agreements"],
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL
+                    )
+                elif sys.platform == "darwin":
+                    installed = False
+                    brew_path = shutil.which("brew") or ("/opt/homebrew/bin/brew" if os.path.exists("/opt/homebrew/bin/brew") else None) or ("/usr/local/bin/brew" if os.path.exists("/usr/local/bin/brew") else None)
+                    if brew_path:
+                        self.log("Installing Julia Lang via Homebrew...")
+                        try:
+                            subprocess.check_call([brew_path, "install", "--cask", "julia"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                            installed = True
+                        except Exception:
+                            try:
+                                subprocess.check_call([brew_path, "install", "julia"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                                installed = True
+                            except Exception:
+                                pass
+                    if not installed:
+                        try:
+                            self.log("Installing Julia Lang via juliaup...")
+                            subprocess.check_call(["/bin/sh", "-c", "curl -fsSL https://install.julialang.org | sh -s -- -y"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                            installed = True
+                        except Exception:
+                            pass
+                    if not installed and not check_julia_installed():
+                        webbrowser.open("https://julialang.org/downloads/")
+                        raise Exception("Julia installation could not be completed automatically. Please install Julia from https://julialang.org or via Homebrew ('brew install --cask julia'), then click Retry Setup.")
+                else: # linux
+                    installed = False
+                    try:
+                        self.log("Installing Julia Lang via juliaup...")
+                        subprocess.check_call(["/bin/sh", "-c", "curl -fsSL https://install.julialang.org | sh -s -- -y"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                        installed = True
+                    except Exception:
+                        try:
+                            # Fallback if curl is not installed but wget is available
+                            subprocess.check_call(["/bin/sh", "-c", "wget -qO- https://install.julialang.org | sh -s -- -y"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                            installed = True
+                        except Exception:
+                            pass
+                    if not installed and not check_julia_installed():
+                        webbrowser.open("https://julialang.org/downloads/")
+                        raise Exception("Julia installation could not be completed automatically. Please install Julia from https://julialang.org or your package manager (e.g. 'snap install julia --classic' or 'sudo apt install julia'), then click Retry Setup.")
+
                 julia_found = check_julia_installed()
                 if not julia_found:
                     raise Exception("Julia installation could not be completed or verified.")
@@ -1029,18 +1180,38 @@ class DependencyWizard:
             self.log("Installing required Python packages (pandas, geopandas, shapely, pyarrow)...")
             
             py_cmd = get_python_cmd()
+            pip_installed = False
             if os.path.exists(self.requirements_txt):
-                subprocess.check_call(
-                    [py_cmd, "-m", "pip", "install", "-r", self.requirements_txt],
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL
-                )
-            else:
-                subprocess.check_call(
-                    [py_cmd, "-m", "pip", "install", "pandas", "geopandas", "shapely", "pyarrow"],
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL
-                )
+                try:
+                    subprocess.check_call(
+                        [py_cmd, "-m", "pip", "install", "-r", self.requirements_txt],
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL
+                    )
+                    pip_installed = True
+                except Exception:
+                    try:
+                        subprocess.check_call(
+                            [py_cmd, "-m", "pip", "install", "--break-system-packages", "-r", self.requirements_txt],
+                            stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL
+                        )
+                        pip_installed = True
+                    except Exception:
+                        pass
+            if not pip_installed:
+                try:
+                    subprocess.check_call(
+                        [py_cmd, "-m", "pip", "install", "pandas", "geopandas", "shapely", "pyarrow"],
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL
+                    )
+                except Exception:
+                    subprocess.check_call(
+                        [py_cmd, "-m", "pip", "install", "--break-system-packages", "pandas", "geopandas", "shapely", "pyarrow"],
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL
+                    )
                 
             deps_found = check_python_dependencies(self.requirements_txt)
             if not deps_found:
